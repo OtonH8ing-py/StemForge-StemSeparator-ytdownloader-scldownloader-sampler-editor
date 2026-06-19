@@ -1,0 +1,10 @@
+yt-dlp
+customtkinter
+pyinstaller
+librosa
+soundfile
+numpy
+scipy
+audioread
+pygame-ce
+pillow

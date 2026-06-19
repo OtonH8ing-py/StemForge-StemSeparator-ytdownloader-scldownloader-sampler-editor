@@ -1,0 +1,50 @@
+# Entorno Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Builds / ejecutables generados
+build/
+dist/
+installer_output/
+*.spec.bak
+*.manifest
+
+# Logs y temporales
+*.log
+*.tmp
+*.temp
+.cache/
+.cache*/
+analysis_cache.json
+
+# Archivos sensibles
+cookies.txt
+*.cookies
+*.session
+*.token
+*.key
+.env
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Audios, vídeos y pruebas personales
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.ogg
+*.webm
+*.mp4
+
+# FFmpeg binarios
+bin/ffmpeg.exe
+bin/ffprobe.exe

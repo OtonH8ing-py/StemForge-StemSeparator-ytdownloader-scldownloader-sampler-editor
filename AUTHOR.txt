@@ -1,0 +1,14 @@
+DescargadorLocal
+
+Desarrollador:
+Adrian Oton
+
+Autoría:
+Esta aplicación ha sido diseñada y desarrollada por Adrian Oton.
+
+Copyright:
+© 2026 Adrian Oton. Todos los derechos reservados.
+
+Notas:
+Queda prohibida la redistribución, modificación o publicación de esta aplicación
+sin permiso expreso del autor, salvo que el autor indique otra licencia.

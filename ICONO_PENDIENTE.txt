@@ -1,0 +1,1 @@
+Cuando tengas un icono real, colócalo como icon.ico y también en assets/icon.ico.
