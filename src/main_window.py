@@ -26,6 +26,8 @@ from .components.section_card import SectionCard
 from .components.circular_progress import CircularProgress, TinySpinner
 from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
+from .app_logger import get_log_file, log_to_file, log_exception
+from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 
 
 class DownloaderApp(ctk.CTk):
@@ -52,6 +54,10 @@ class DownloaderApp(ctk.CTk):
         self._build_ui()
 
         self.log("App iniciada correctamente.")
+        self.log(f"Archivo de diagnóstico: {get_log_file()}")
+        self.log(f"FFmpeg usado: {get_ffmpeg_executable()}")
+        self.log(f"FFmpeg interno existe: {BUNDLED_FFMPEG_EXE} -> {__import__('os').path.exists(BUNDLED_FFMPEG_EXE)}")
+        self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical está siempre activo y sigue la canción actual del reproductor.")
         self.log(f"Carpeta actual: {self.output_folder}")
@@ -713,6 +719,7 @@ class DownloaderApp(ctk.CTk):
         self.set_analysis_result("Analizando...", "Analizando...", "—")
         self.analysis_spinner.start()
         self.log(f"Analizando canción actual del reproductor: {file_path}")
+        log_to_file(f"[ANALYZER] job={job_id} start file={file_path}")
 
         thread = threading.Thread(
             target=self.analysis_thread,
@@ -723,7 +730,10 @@ class DownloaderApp(ctk.CTk):
 
     def analysis_thread(self, file_path: str, job_id: int):
         try:
+            import time
+            analysis_start = time.perf_counter()
             bpm, key_name, camelot = self.analyzer.analyze_audio(file_path)
+            log_to_file(f"[ANALYZER] job={job_id} finished elapsed={time.perf_counter() - analysis_start:.2f}s bpm={bpm} key={key_name} camelot={camelot}")
 
             def update_if_current():
                 if job_id != self.analysis_job_id:
@@ -746,6 +756,7 @@ class DownloaderApp(ctk.CTk):
                 if job_id != self.analysis_job_id:
                     return
                 self.analysis_spinner.stop()
+                log_exception("[ANALYZER] No se pudo analizar BPM/tonalidad", e)
                 self.log(f"No se pudo analizar BPM/tonalidad: {e}")
                 self.set_analysis_result("Error", "Error", "—")
 

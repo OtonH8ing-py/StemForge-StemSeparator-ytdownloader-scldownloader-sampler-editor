@@ -1,6 +1,7 @@
 import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
+from ..app_logger import log_to_file
 
 
 class CollapsibleLog(ctk.CTkFrame):
@@ -79,6 +80,7 @@ class CollapsibleLog(ctk.CTkFrame):
             self.is_open = True
 
     def write(self, text: str):
+        log_to_file(text)
         self.textbox.insert("end", text + "\n")
         self.textbox.see("end")
 

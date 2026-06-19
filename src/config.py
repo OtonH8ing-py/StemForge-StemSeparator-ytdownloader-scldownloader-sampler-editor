@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "DescargadorLocal"
-APP_VERSION = "0.5.0-portable"
+APP_VERSION = "0.5.1-performance-v33.1"
 APP_AUTHOR = "Adrian Oton"
 APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
 APP_CONTACT = "adrianoton99@gmail.com"

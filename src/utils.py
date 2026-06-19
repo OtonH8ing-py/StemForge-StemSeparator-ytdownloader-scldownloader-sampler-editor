@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 from .config import VALID_MEDIA_EXTENSIONS
+from .app_logger import get_subprocess_creationflags, log_to_file
 
 
 def ensure_dir(path: str) -> None:
@@ -18,7 +19,8 @@ def format_time(seconds: float) -> str:
 
 def open_folder(path: str) -> None:
     ensure_dir(path)
-    subprocess.Popen(f'explorer "{path}"')
+    log_to_file(f"Abriendo carpeta: {path}")
+    subprocess.Popen(["explorer", path], creationflags=get_subprocess_creationflags())
 
 
 def get_media_files(folder: str) -> dict[str, float]:

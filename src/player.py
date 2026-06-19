@@ -10,6 +10,7 @@ import pygame
 
 from .config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable, VALID_MEDIA_EXTENSIONS
 from .utils import ensure_dir, format_time
+from .app_logger import run_subprocess_hidden, log_to_file, log_exception
 from .theme import COLORS, FONTS, SIZES
 
 
@@ -507,10 +508,12 @@ class IntegratedPlayer(ctk.CTkFrame):
         token = uuid.uuid4().hex
         self.load_token = token
         try:
+            load_start = time.perf_counter()
             self.log("Preparando reproductor integrado...")
+            log_to_file(f"[PLAYER] prepare requested file={file_path} autoplay={autoplay}")
             preview_wav = os.path.join(PLAYER_TEMP_FOLDER, f"preview_{token}.wav")
-            command = [get_ffmpeg_executable(), "-y", "-i", file_path, "-vn", "-ac", "2", "-ar", "44100", preview_wav]
-            result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            command = [get_ffmpeg_executable(), "-hide_banner", "-nostdin", "-y", "-i", file_path, "-vn", "-ac", "2", "-ar", "44100", preview_wav]
+            result = run_subprocess_hidden(command)
             if result.returncode != 0 or not os.path.exists(preview_wav):
                 self.log("No se pudo convertir el archivo para el reproductor.")
                 return
@@ -529,8 +532,12 @@ class IntegratedPlayer(ctk.CTkFrame):
                 self.previous_preview_files.append(self.preview_file)
             self.original_file = file_path
             self.preview_file = preview_wav
+            duration_start = time.perf_counter()
             self.duration = self.get_audio_duration(preview_wav)
+            log_to_file(f"[PLAYER] duration calculated in {time.perf_counter() - duration_start:.2f}s duration={self.duration}")
+            mixer_start = time.perf_counter()
             pygame.mixer.music.load(preview_wav)
+            log_to_file(f"[PLAYER] pygame load in {time.perf_counter() - mixer_start:.2f}s")
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
             self.is_loaded = True
             self.is_playing = False
@@ -544,8 +551,11 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.after(0, lambda: self.on_track_changed(file_path))
             if autoplay:
                 self.after(120, lambda: self.play_from_position(0.0))
-            self.log(f"Reproductor preparado correctamente con: {os.path.basename(file_path)}")
+            elapsed = time.perf_counter() - load_start
+            self.log(f"Reproductor preparado correctamente con: {os.path.basename(file_path)} ({elapsed:.2f}s)")
+            log_to_file(f"[PLAYER] prepare finished elapsed={elapsed:.2f}s file={file_path}")
         except Exception as e:
+            log_exception("[PLAYER] Error preparando reproductor", e)
             self.log(f"Error preparando reproductor: {e}")
 
     def cleanup_old_previews(self):
@@ -606,6 +616,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             if self.preview_file and os.path.exists(self.preview_file):
                 pygame.mixer.music.load(self.preview_file)
 
+            log_to_file(f"[PLAYER] play_from_position seconds={seconds}")
             pygame.mixer.music.play(start=seconds)
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
 

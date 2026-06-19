@@ -485,3 +485,16 @@ Cambios:
 Aplicación desarrollada por Adrian Oton.
 
 © 2026 Adrian Oton. Todos los derechos reservados.
+
+## v33.1 - Diagnóstico y estabilidad
+
+Primera versión de la rama `performance-v33`.
+
+Cambios:
+- Sistema de logs persistente en `AppData/Local/FastSamplerDownloaderEditor/logs/app.log`.
+- Registro de arranque: versión, entorno PyInstaller, rutas internas y detección de FFmpeg/ffprobe.
+- Registro de tiempos del reproductor: conversión previa, duración y carga en pygame.
+- Registro del analizador: inicio, tiempo de análisis y errores con traceback.
+- Registro del editor de pista: preparación de preview y exportación.
+- FFmpeg/ffprobe/subprocesos se lanzan sin ventanas CMD en Windows.
+- FFmpeg se ejecuta con `-hide_banner` y `-nostdin` para reducir ruido y bloqueos.

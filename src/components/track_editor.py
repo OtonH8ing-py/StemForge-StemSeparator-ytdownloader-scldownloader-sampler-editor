@@ -13,6 +13,7 @@ import numpy as np
 
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
+from ..app_logger import run_subprocess_hidden, log_to_file, log_exception
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 
@@ -406,6 +407,8 @@ class TrackEditor(SectionCard):
 
             command = [
                 get_ffmpeg_executable(),
+                "-hide_banner",
+                "-nostdin",
                 "-y",
                 "-i",
                 file_path,
@@ -417,11 +420,8 @@ class TrackEditor(SectionCard):
                 preview_wav
             ]
 
-            result = subprocess.run(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
-            )
+            log_to_file(f"[EDITOR] preparing preview file={file_path}")
+            result = run_subprocess_hidden(command)
 
             if result.returncode != 0 or not os.path.exists(preview_wav):
                 self.status_label.configure(text="No se pudo preparar la canción para edición.")
@@ -1063,6 +1063,8 @@ class TrackEditor(SectionCard):
 
             command = [
                 get_ffmpeg_executable(),
+                "-hide_banner",
+                "-nostdin",
                 "-y",
                 "-ss",
                 f"{self.start_time:.3f}",
@@ -1075,11 +1077,8 @@ class TrackEditor(SectionCard):
                 output_path
             ]
 
-            result = subprocess.run(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
-            )
+            log_to_file(f"[EDITOR] exporting cut output={output_path}")
+            result = run_subprocess_hidden(command)
 
             if result.returncode != 0 or not os.path.exists(output_path):
                 self.after(0, lambda: self.export_failed("No se pudo exportar el recorte."))
@@ -1088,6 +1087,7 @@ class TrackEditor(SectionCard):
             self.after(0, lambda: self.export_finished(output_path))
 
         except Exception as e:
+            log_exception("[EDITOR] Error exportando recorte", e)
             self.after(0, lambda: self.export_failed(str(e)))
 
     def export_finished(self, output_path: str):
