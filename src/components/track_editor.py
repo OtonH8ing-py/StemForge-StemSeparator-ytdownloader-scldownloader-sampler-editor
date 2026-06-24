@@ -47,7 +47,8 @@ class TrackEditor(SectionCard):
         get_current_file,
         stop_main_player,
         restore_main_player,
-        log_callback,
+        audio_session=None,
+        log_callback=None,
         on_export=None,
         get_default_export_folder=None,
         get_library_files=None,
@@ -65,6 +66,7 @@ class TrackEditor(SectionCard):
         self.get_current_file = get_current_file
         self.stop_main_player = stop_main_player
         self.restore_main_player = restore_main_player
+        self.audio_session = audio_session
         self.log_callback = log_callback or (lambda text: None)
         self.on_export = on_export or (lambda path: None)
         self.get_default_export_folder = get_default_export_folder or (lambda: None)
@@ -930,11 +932,16 @@ class TrackEditor(SectionCard):
         try:
             # Si el editor ya tiene el foco de audio, no recargamos el WAV.
             self.audio_focus.has_focus = self.has_audio_focus
-            self.audio_focus.ensure_loaded(self.preview_file, self.stop_main_player)
+            self.audio_focus.ensure_loaded(self.preview_file, self.stop_main_player, self.audio_session)
             self.has_audio_focus = self.audio_focus.has_focus
 
             audio_start = now_perf()
             self.audio_focus.play(seconds)
+            try:
+                if self.audio_session:
+                    self.audio_session.claim("editor", self.preview_file, reason="editor_play")
+            except Exception:
+                pass
             perf_log(
                 "editor.play_call",
                 start=audio_start,
@@ -1004,6 +1011,11 @@ class TrackEditor(SectionCard):
             self.audio_focus.has_focus = self.has_audio_focus
             self.audio_focus.stop(release_focus=release_focus)
             self.has_audio_focus = self.audio_focus.has_focus
+            try:
+                if self.audio_session and release_focus:
+                    self.audio_session.release("editor", reason="editor_stop")
+            except Exception:
+                pass
 
             self.is_playing = False
             self.is_paused = False
@@ -1089,6 +1101,11 @@ class TrackEditor(SectionCard):
                 pygame.mixer.music.stop()
 
             self.has_audio_focus = False
+            try:
+                if self.audio_session:
+                    self.audio_session.release("editor", reason="editor_end")
+            except Exception:
+                pass
 
             visual_start = now_perf()
             self.set_editor_play_visual(False)

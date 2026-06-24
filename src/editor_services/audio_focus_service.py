@@ -29,10 +29,18 @@ class EditorAudioFocus:
             self.has_focus = False
             self.loaded_preview_file = None
 
-    def ensure_loaded(self, preview_file: str, stop_main_player):
+    def ensure_loaded(self, preview_file: str, stop_main_player, audio_session=None):
         # Si el reproductor ha cargado otra cosa en pygame, puede quedar una marca
         # stale de foco. Solo reutilizamos si el preview del editor sigue siendo el mismo.
-        if self.has_focus and self.loaded_preview_file == preview_file:
+        session_has_editor = False
+        try:
+            session_has_editor = bool(
+                audio_session and audio_session.is_loaded("editor", preview_file)
+            )
+        except Exception:
+            session_has_editor = False
+
+        if self.has_focus and self.loaded_preview_file == preview_file and session_has_editor:
             return
 
         stop_main_player()
@@ -45,6 +53,11 @@ class EditorAudioFocus:
             self.loaded_preview_file = None
 
         self.has_focus = True
+        try:
+            if audio_session:
+                audio_session.claim("editor", preview_file, reason="editor_loaded")
+        except Exception:
+            pass
 
     def play(self, seconds: float):
         pygame.mixer.music.play(start=seconds)

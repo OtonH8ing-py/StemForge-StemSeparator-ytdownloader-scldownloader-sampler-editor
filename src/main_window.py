@@ -40,6 +40,7 @@ from .perf_logger import now_perf, perf_log
 from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 from .tool_manager import build_default_tool_registry
+from .audio_session import AudioSessionManager
 
 
 class DownloaderApp(ctk.CTk):
@@ -61,6 +62,7 @@ class DownloaderApp(ctk.CTk):
         self.analyzer = AudioAnalyzer()
         self.icons = IconStore()
         self.tool_registry = build_default_tool_registry()
+        self.audio_session = AudioSessionManager()
 
         self.last_downloaded_file = None
         self.current_player_file = None
@@ -80,6 +82,7 @@ class DownloaderApp(ctk.CTk):
         self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
         self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
         self.log(f"Herramientas registradas: {', '.join(self.tool_registry.ids(include_disabled=True))}")
+        self.log("Audio Session Manager activo.")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
@@ -467,6 +470,7 @@ class DownloaderApp(ctk.CTk):
             get_current_file=self.get_current_track_for_editor,
             stop_main_player=self.stop_player_for_editor,
             restore_main_player=self.restore_player_after_editor,
+            audio_session=self.audio_session,
             log_callback=self.log,
             on_export=self.on_editor_export,
             get_default_export_folder=lambda: self.output_folder,
@@ -585,7 +589,8 @@ class DownloaderApp(ctk.CTk):
             self.bottom_player_container,
             log_callback=self.log,
             on_track_changed=self.on_player_track_changed,
-            on_play_start=self.stop_editor_if_player_starts
+            on_play_start=self.stop_editor_if_player_starts,
+            audio_session=self.audio_session
         )
         self.player.pack(fill="x")
         self.player.set_library_folder(self.output_folder, auto_load_latest=True)

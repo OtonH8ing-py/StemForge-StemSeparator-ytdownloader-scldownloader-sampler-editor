@@ -35,7 +35,7 @@ class IntegratedPlayer(ctk.CTkFrame):
     - Cuando termina una canción, pasa a la siguiente y sigue reproduciendo.
     """
 
-    def __init__(self, parent, log_callback=None, on_track_changed=None, on_play_start=None):
+    def __init__(self, parent, log_callback=None, on_track_changed=None, on_play_start=None, audio_session=None):
         super().__init__(
             parent,
             fg_color=COLORS["card"],
@@ -47,6 +47,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.log_callback = log_callback or (lambda text: None)
         self.on_track_changed = on_track_changed or (lambda path: None)
         self.on_play_start = on_play_start or (lambda: None)
+        self.audio_session = audio_session
 
         ensure_dir(PLAYER_TEMP_FOLDER)
         pygame.mixer.init()
@@ -653,6 +654,11 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.is_playing = False
         self.is_paused = False
         self.has_audio_focus = False
+        try:
+            if self.audio_session:
+                self.audio_session.release("player", reason="player_new_load")
+        except Exception:
+            pass
         self.is_loaded = False
         self.position = 0.0
         self.start_time = 0.0
@@ -798,6 +804,11 @@ class IntegratedPlayer(ctk.CTkFrame):
             mixer_start = time.perf_counter()
             pygame.mixer.music.load(preview_wav)
             log_to_file(f"[PLAYER] pygame load in {time.perf_counter() - mixer_start:.2f}s")
+            try:
+                if self.audio_session:
+                    self.audio_session.claim("player", preview_wav, reason="player_loaded")
+            except Exception:
+                pass
 
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
 
@@ -870,17 +881,36 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.on_play_start()
 
             # Si el mixer ya tiene cargado el preview del reproductor, no recargamos.
-            if not self.has_audio_focus:
+            session_has_player = False
+            try:
+                session_has_player = bool(
+                    self.audio_session
+                    and self.audio_session.is_loaded("player", self.preview_file)
+                )
+            except Exception:
+                session_has_player = False
+
+            if not self.has_audio_focus or not session_has_player:
                 pygame.mixer.music.stop()
                 if self.preview_file and os.path.exists(self.preview_file):
                     pygame.mixer.music.load(self.preview_file)
                 self.has_audio_focus = True
+                try:
+                    if self.audio_session:
+                        self.audio_session.claim("player", self.preview_file, reason="player_play_load")
+                except Exception:
+                    pass
 
             perf_log("player.play_from_position", seconds=seconds)
 
             audio_start = now_perf()
             pygame.mixer.music.play(start=seconds)
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
+            try:
+                if self.audio_session:
+                    self.audio_session.claim("player", self.preview_file, reason="player_play")
+            except Exception:
+                pass
             perf_log(
                 "player.play_call",
                 start=audio_start,

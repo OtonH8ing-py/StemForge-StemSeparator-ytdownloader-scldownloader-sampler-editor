@@ -972,3 +972,31 @@ Cambios:
   - `mixer` desactivada/reservada
 - Integración mínima en `main_window.py` con log de herramientas registradas.
 - No cambia comportamiento visual ni audio; es una base segura para futuras herramientas.
+
+
+## v35.13 - Audio Session Manager
+
+Cambios:
+- Añadida carpeta `src/audio_session/`.
+- Añadido `AudioSessionManager` como registro central del foco de audio.
+- Integrado con reproductor inferior y editor:
+  - `player` reclama sesión al cargar/reproducir;
+  - `editor` reclama sesión al reproducir;
+  - el editor libera sesión al parar/finalizar;
+  - el reproductor libera sesión al preparar nueva carga.
+- `EditorAudioFocus` ahora valida también la sesión antes de reutilizar un WAV cargado.
+- Objetivo: evitar estados fantasma de pygame antes de integrar herramientas pesadas como stems.
+
+
+## v35.13.1 - Audio session log cleanup
+
+Cambios:
+- Reducido ruido de logs de `AudioSessionManager`.
+- Ahora solo registra cambios importantes:
+  - cambio real de owner;
+  - cambio real de archivo cargado;
+  - carga/parada/release importantes.
+- Se mantiene `verbose=False` por defecto para uso normal.
+- Añadida carpeta futura `src/audio_engine/` como contrato interno para motores de audio.
+- No cambia comportamiento visual ni audio.
+- Objetivo: dejar la base limpia antes del Task Manager y stems.
