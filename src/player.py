@@ -10,6 +10,7 @@ import pygame
 from .config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable, VALID_MEDIA_EXTENSIONS
 from .utils import ensure_dir, format_time
 from .app_logger import log_to_file, log_exception
+from .perf_logger import now_perf, perf_log
 from .app_cache import ensure_preview_wav, get_audio_duration_fast, trim_preview_cache
 from .theme import COLORS, FONTS, SIZES
 from .components.icon_loader import IconStore
@@ -74,6 +75,9 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.volume_var = ctk.DoubleVar(value=80)
         self.icons = IconStore()
+        self.play_pause_visual_token = 0
+        self.current_play_pause_visual = None
+        self.current_play_pause_state = None
 
         self.marquee_text = "Descarga una canción o elige una del espacio de trabajo."
         self.marquee_x = 0
@@ -105,22 +109,43 @@ class IntegratedPlayer(ctk.CTkFrame):
             return {"image": icon, "text": ""}
         return {"image": None, "text": fallback_text}
 
-    def set_play_pause_visual(self, playing: bool, state: str | None = None):
+    def set_play_pause_visual(self, playing: bool, state: str | None = None, defer: bool = False):
+        """
+        v35.6:
+        Volvemos a los iconos PNG/CTkImage, como en la línea visual buena.
+
+        Optimización:
+        - Cacheamos el estado visual.
+        - Si ya está mostrando pause y sigue sonando, no volvemos a configurar el botón.
+        - Esto evita el coste de cambiar imagen cuando haces seek muchas veces.
+        """
         if not hasattr(self, "play_pause_button"):
             return
+
+        if not hasattr(self, "current_play_pause_visual"):
+            self.current_play_pause_visual = None
+            self.current_play_pause_state = None
+
+        desired = "pause" if playing else "play"
+        desired_state = state if state is not None else self.current_play_pause_state
+
+        if (
+            self.current_play_pause_visual == desired
+            and self.current_play_pause_state == desired_state
+        ):
+            return
+
+        self.current_play_pause_visual = desired
+        self.current_play_pause_state = desired_state
 
         icon_name = "pause" if playing else "play"
         fallback = PAUSE_ICON if playing else PLAY_ICON
         kwargs = self._button_image_kwargs(icon_name, fallback, PLAYER_ICON_SIZE, variant="black")
 
-        if state is not None:
-            kwargs["state"] = state
+        if desired_state is not None:
+            kwargs["state"] = desired_state
 
         self.play_pause_button.configure(**kwargs)
-        try:
-            self.play_pause_button.update_idletasks()
-        except Exception:
-            pass
 
     def _build_ui(self):
         self.track_list_container = ctk.CTkFrame(
@@ -568,6 +593,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             )
 
     def select_track_from_list(self, path: str):
+        perf_log("player.select_track_called")
         autoplay = self.is_playing
         if self.original_file and os.path.abspath(path) == os.path.abspath(self.original_file):
             return
@@ -583,6 +609,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         return None
 
     def previous_track(self):
+        perf_log("player.previous_track_called")
         if not self.library_files:
             return
         self.update_current_position()
@@ -603,6 +630,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.prepare(self.library_files[new_index], autoplay=autoplay)
 
     def next_track(self, autoplay=None):
+        perf_log("player.next_track_called")
         if not self.library_files:
             return
         current_index = self.get_current_index()
@@ -643,6 +671,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.draw_seek_bar(0)
 
     def prepare(self, file_path: str, autoplay: bool = False):
+        prepare_click_start = now_perf()
         """
         v33.2:
         - Debounce para evitar cargar 5 canciones si el usuario pulsa siguiente rápido.
@@ -652,6 +681,16 @@ class IntegratedPlayer(ctk.CTkFrame):
         """
         token = uuid.uuid4().hex
         self.load_token = token
+        self.pending_action = "prepare_autoplay" if autoplay else "prepare"
+        self.pending_action_start = prepare_click_start
+
+        perf_log(
+            "player.prepare_called",
+            file=os.path.basename(file_path),
+            autoplay=autoplay,
+            loaded=self.is_loaded,
+            playing=self.is_playing,
+        )
 
         # Marcamos la pista visualmente al instante, pero sin refrescar toda la carpeta.
         self.original_file = file_path
@@ -683,7 +722,14 @@ class IntegratedPlayer(ctk.CTkFrame):
             load_start = time.perf_counter()
             log_to_file(f"[PLAYER] prepare requested file={file_path} autoplay={autoplay}")
 
+            preview_start = now_perf()
             preview_wav, generated = ensure_preview_wav(file_path)
+            perf_log(
+                "player.preview_ready",
+                start=preview_start,
+                file=os.path.basename(file_path),
+                generated=generated,
+            )
             if generated:
                 trim_preview_cache()
             if self.load_token != token:
@@ -804,7 +850,9 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.log(f"Error en Play/Pause: {e}")
 
     def play_from_position(self, seconds: float):
+        play_click_start = now_perf()
         if not self.is_loaded:
+            perf_log("player.play_ignored_not_loaded")
             return
 
         seconds = max(0, min(seconds, self.duration))
@@ -814,16 +862,23 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.on_play_start()
 
             # Si el mixer ya tiene cargado el preview del reproductor, no recargamos.
-            # Esto hace mucho más fluido seek/play desde el reproductor.
             if not self.has_audio_focus:
                 pygame.mixer.music.stop()
                 if self.preview_file and os.path.exists(self.preview_file):
                     pygame.mixer.music.load(self.preview_file)
                 self.has_audio_focus = True
 
-            log_to_file(f"[PLAYER] play_from_position seconds={seconds}")
+            perf_log("player.play_from_position", seconds=seconds)
+
+            audio_start = now_perf()
             pygame.mixer.music.play(start=seconds)
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
+            perf_log(
+                "player.play_call",
+                start=audio_start,
+                seconds=seconds,
+                focus=self.has_audio_focus,
+            )
 
             self.position = seconds
             self.start_offset = seconds
@@ -831,22 +886,53 @@ class IntegratedPlayer(ctk.CTkFrame):
 
             self.is_playing = True
             self.is_paused = False
+            visual_start = now_perf()
             self.set_play_pause_visual(True)
+            perf_log("player.visual_icon_applied", start=visual_start, playing=True)
 
-            self.update_player_loop()
+            perf_log(
+                "player.click_to_play_done",
+                start=play_click_start,
+                seconds=seconds,
+                focus=self.has_audio_focus,
+            )
+
+            self.start_player_loop()
 
         except Exception as e:
+            perf_log("player.play_error", error=str(e))
             self.log(f"No se pudo saltar a esa posición: {e}")
 
+    def start_player_loop(self):
+        try:
+            if self.player_loop_after_id:
+                self.after_cancel(self.player_loop_after_id)
+        except Exception:
+            pass
+        self.player_loop_after_id = None
+        self.play_pause_visual_token = 0
+        self.update_player_loop()
+
     def pause_audio(self):
+        pause_start = now_perf()
         if not self.is_loaded:
+            perf_log("player.pause_ignored_not_loaded")
             return
         try:
             self.update_current_position()
             pygame.mixer.music.pause()
             self.is_playing = False
             self.is_paused = True
+            try:
+                if self.player_loop_after_id:
+                    self.after_cancel(self.player_loop_after_id)
+            except Exception:
+                pass
+            self.player_loop_after_id = None
+            visual_start = now_perf()
             self.set_play_pause_visual(False)
+            perf_log("player.visual_icon_applied", start=visual_start, playing=False)
+            perf_log("player.pause_done", start=pause_start, position=self.position)
         except Exception as e:
             self.log(f"Error pausando audio: {e}")
 
@@ -856,6 +942,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.position = max(0, min(self.start_offset + elapsed, self.duration))
 
     def update_player_loop(self):
+        self.player_loop_after_id = None
         if not self.is_loaded or not self.is_playing:
             return
         self.update_current_position()
@@ -877,7 +964,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.draw_seek_bar(0)
             self.current_time_label.configure(text="0:00")
             return
-        self.after(250, self.update_player_loop)
+        self.player_loop_after_id = self.after(250, self.update_player_loop)
 
     def draw_seek_bar_with_hover(self, progress: float):
         """

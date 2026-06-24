@@ -4,7 +4,7 @@ from pathlib import Path
 
 APP_NAME = "FastSamplerDownloaderEditor"
 APP_SHORT_NAME = "FSDLE"
-APP_VERSION = "0.5.23-fluidity-v34.12"
+APP_VERSION = "0.5.38-performance-v35.10"
 APP_AUTHOR = "Adrian Oton"
 APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
 APP_CONTACT = "adrianoton99@gmail.com"
@@ -108,3 +108,8 @@ def get_ffmpeg_executable() -> str:
         return BUNDLED_FFMPEG_EXE
 
     return "ffmpeg"
+
+
+# Logs de rendimiento.
+# True mientras estemos afinando la app. En una release final estable puede ponerse a False.
+ENABLE_PERF_LOGS = True

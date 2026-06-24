@@ -36,6 +36,7 @@ from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
 from .components.icon_button import IconButton
 from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
+from .perf_logger import now_perf, perf_log
 from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 
@@ -543,12 +544,32 @@ class DownloaderApp(ctk.CTk):
         """
         Lo llama el reproductor inferior justo antes de sonar.
         Si el editor estaba reproduciendo/pausado, se para y su botón vuelve a Play.
+
+        v35.10:
+        Evita llamar al editor en cada seek del reproductor si el editor está
+        claramente parado y sin foco de audio.
         """
         try:
-            if hasattr(self, "track_editor"):
-                self.track_editor.external_stop()
-        except Exception:
-            pass
+            if not hasattr(self, "track_editor"):
+                return
+
+            editor = self.track_editor
+            audio_focus_active = bool(getattr(editor, "has_audio_focus", False))
+            try:
+                audio_focus_active = audio_focus_active or bool(getattr(editor.audio_focus, "has_focus", False))
+            except Exception:
+                pass
+
+            if (
+                not getattr(editor, "is_playing", False)
+                and not getattr(editor, "is_paused", False)
+                and not audio_focus_active
+            ):
+                return
+
+            editor.external_stop()
+        except Exception as e:
+            log_exception("[APP] Error parando editor antes de reproducir reproductor", e)
 
     def on_editor_export(self, output_path: str):
         self.log(f"Archivo añadido a la biblioteca: {output_path}")
@@ -713,15 +734,23 @@ class DownloaderApp(ctk.CTk):
         thread.start()
 
     def download_thread(self, platform: str, url: str, selected_format: str):
+        download_perf_start = now_perf()
         try:
             self.log("Descargando con la mejor calidad disponible para ese formato...")
+            perf_log("download.thread_started", platform=platform, selected_format=selected_format)
 
+            dl_engine_start = now_perf()
             downloaded_file, output_path = self.downloader.download(
                 platform=platform,
                 url=url,
                 selected_format=selected_format,
                 output_folder=self.output_folder,
                 progress_hook=self.progress_hook,
+            )
+            perf_log(
+                "download.engine_finished",
+                start=dl_engine_start,
+                file=os.path.basename(downloaded_file) if downloaded_file else None,
             )
 
             self.set_progress(1)

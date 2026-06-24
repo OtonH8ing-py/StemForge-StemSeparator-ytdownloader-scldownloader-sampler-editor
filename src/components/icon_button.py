@@ -117,11 +117,10 @@ class IconButton(ctk.CTkFrame):
             pass
 
     def _force_redraw(self):
-        try:
-            self.label.update_idletasks()
-            self.update_idletasks()
-        except Exception:
-            pass
+        # No forzamos update_idletasks() en cada cambio de icono.
+        # Ese refresco síncrono provocaba microbloqueos de ~0.35s al hacer
+        # play/pause/seek rápido. Tk ya repinta en su ciclo normal.
+        return
 
     def set_icon(self, image=None, text: str = ""):
         self._image = image

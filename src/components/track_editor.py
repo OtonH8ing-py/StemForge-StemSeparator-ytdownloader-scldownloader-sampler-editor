@@ -7,13 +7,16 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
 import pygame
-import librosa
-import numpy as np
 
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
 from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
+from ..perf_logger import now_perf, perf_log
 from ..app_cache import ensure_preview_wav, get_audio_duration_fast, load_waveform_cache, save_waveform_cache
+from ..editor_services.waveform_service import build_waveform_values
+from ..editor_services.export_service import EXPORT_FORMATS, get_export_settings as service_get_export_settings, get_unique_path as service_get_unique_path, build_cut_output_path
+from ..editor_services.audio_focus_service import EditorAudioFocus
+from ..editor_services.canvas_layers import EditorCanvasLayers
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 from .icon_loader import IconStore
@@ -70,13 +73,7 @@ class TrackEditor(SectionCard):
         self.is_loading = False
         self.loading_file = None
 
-        self.export_formats = [
-            "FLAC sin pérdida",
-            "WAV sin pérdida",
-            "MP3 320 kbps",
-            "M4A AAC 256 kbps",
-            "OGG Vorbis alta",
-        ]
+        self.export_formats = list(EXPORT_FORMATS)
         self.export_format_var = ctk.StringVar(value="FLAC sin pérdida")
 
         ensure_dir(PLAYER_TEMP_FOLDER)
@@ -96,7 +93,14 @@ class TrackEditor(SectionCard):
         # True solo cuando el audio que está cargado/sonando en pygame.mixer.music
         # pertenece al editor. Esto evita que abrir/cargar el editor pare el
         # reproductor inferior por accidente.
+        self.audio_focus = EditorAudioFocus()
         self.has_audio_focus = False
+        self.editor_loop_after_id = None
+        self.editor_play_visual_token = 0
+        self.current_editor_play_visual = None
+        self.current_editor_play_state = None
+        self.last_editor_play_request_time = 0.0
+        self.last_editor_play_request_seconds = None
 
         self.play_wall_time = 0.0
         self.play_start_offset = 0.0
@@ -104,6 +108,7 @@ class TrackEditor(SectionCard):
         self.dragging = None
         self.hover_x = None
         self.hover_seconds = None
+        self._last_hover_draw_x = None
 
         self.waveform_values = []
 
@@ -121,6 +126,7 @@ class TrackEditor(SectionCard):
         self._last_selector_signature = None
         self._selector_refresh_after_id = None
         self._build_editor_ui()
+        self.canvas_layers = EditorCanvasLayers(self)
 
     def log(self, text: str):
         self.log_callback(text)
@@ -141,22 +147,38 @@ class TrackEditor(SectionCard):
             return {"image": icon, "text": ""}
         return {"image": None, "text": fallback_text}
 
-    def set_editor_play_visual(self, playing: bool, state: str | None = None):
+    def set_editor_play_visual(self, playing: bool, state: str | None = None, defer: bool = False):
+        """
+        v35.6:
+        Volvemos a iconos PNG/CTkImage en el editor y cacheamos el estado visual.
+        """
         if not hasattr(self, "play_button"):
             return
+
+        if not hasattr(self, "current_editor_play_visual"):
+            self.current_editor_play_visual = None
+            self.current_editor_play_state = None
+
+        desired = "pause" if playing else "play"
+        desired_state = state if state is not None else self.current_editor_play_state
+
+        if (
+            self.current_editor_play_visual == desired
+            and self.current_editor_play_state == desired_state
+        ):
+            return
+
+        self.current_editor_play_visual = desired
+        self.current_editor_play_state = desired_state
 
         icon_name = "pause" if playing else "play"
         fallback = PAUSE_ICON if playing else PLAY_ICON
         kwargs = self._button_image_kwargs(icon_name, fallback, EDITOR_ICON_SIZE, variant="black")
 
-        if state is not None:
-            kwargs["state"] = state
+        if desired_state is not None:
+            kwargs["state"] = desired_state
 
         self.play_button.configure(**kwargs)
-        try:
-            self.play_button.update_idletasks()
-        except Exception:
-            pass
 
     def _build_editor_ui(self):
         body = self.body
@@ -580,10 +602,17 @@ class TrackEditor(SectionCard):
             self.log("Editor ignorado: carga anterior todavía en curso.")
             return
 
-        # Si el editor era quien tenía el audio cargado/sonando, lo paramos.
-        # Si el audio pertenece al reproductor inferior, NO tocamos pygame.
-        if self.has_audio_focus:
+        # Si el editor estaba SONANDO, lo paramos.
+        # Si solo hay una marca stale de foco, NO tocamos pygame: podría estar sonando
+        # el reproductor inferior. Esto evita que "Usar canción actual" mate el audio.
+        if self.has_audio_focus and self.is_playing:
             self.stop_editor_audio(reset_position=False)
+        elif self.has_audio_focus and not self.is_playing:
+            self.has_audio_focus = False
+            try:
+                self.audio_focus.has_focus = False
+            except Exception:
+                pass
 
         # Si ya está cargado ese mismo archivo, no recalculamos todo.
         if (
@@ -605,7 +634,18 @@ class TrackEditor(SectionCard):
         self.status_label.configure(text="Preparando editor en segundo plano...")
         self.waveform_values = []
         self.draw_editor_bar()
-        self.disable_controls()
+
+        # No llamamos a disable_controls() aquí.
+        # Cargar una pista en el editor NO debe tocar pygame ni parar el reproductor.
+        # Solo desactivamos botones de UI mientras carga.
+        self.is_loaded = False
+        self.set_editor_play_visual(False, state="disabled")
+        self.back_button.configure(state="disabled")
+        self.forward_button.configure(state="disabled")
+        self.mark_start_button.configure(state="disabled")
+        self.mark_end_button.configure(state="disabled")
+        self.export_button.configure(state="disabled")
+        self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
 
         token = uuid.uuid4().hex
         self.load_token = token
@@ -632,7 +672,7 @@ class TrackEditor(SectionCard):
             waveform_start = time.perf_counter()
             waveform_values = load_waveform_cache(file_path)
             if waveform_values is None:
-                waveform_values = self.build_waveform(preview_wav)
+                waveform_values = build_waveform_values(preview_wav)
                 save_waveform_cache(file_path, waveform_values)
                 log_to_file(f"[EDITOR] waveform generated in {time.perf_counter() - waveform_start:.2f}s")
             else:
@@ -686,6 +726,14 @@ class TrackEditor(SectionCard):
         self.is_playing = False
         self.is_paused = False
 
+        # Cargar en editor solo prepara datos/preview/waveform.
+        # No roba el foco de audio al reproductor inferior.
+        self.has_audio_focus = False
+        try:
+            self.audio_focus.has_focus = False
+        except Exception:
+            pass
+
         self.enable_controls()
         self.schedule_refresh_track_selector()
         self.update_selection_label()
@@ -706,30 +754,10 @@ class TrackEditor(SectionCard):
         self.disable_controls()
 
     def build_waveform(self, audio_path: str):
-        try:
-            y, sr = librosa.load(audio_path, sr=8000, mono=True)
-            if y.size == 0:
-                return []
-
-            bars = 260
-            chunks = np.array_split(np.abs(y), bars)
-            values = []
-
-            for chunk in chunks:
-                if chunk.size == 0:
-                    values.append(0.0)
-                else:
-                    values.append(float(np.sqrt(np.mean(chunk ** 2))))
-
-            max_value = max(values) if values else 0.0
-
-            if max_value <= 0:
-                return [0.0 for _ in values]
-
-            return [v / max_value for v in values]
-
-        except Exception:
-            return []
+        """
+        Compatibilidad: la lógica real vive en editor_services.waveform_service.
+        """
+        return build_waveform_values(audio_path)
 
     def enable_controls(self):
         self.set_editor_play_visual(False, state="normal")
@@ -775,200 +803,27 @@ class TrackEditor(SectionCard):
 
         return ratio * self.duration
 
+    @staticmethod
+    def format_time_for_canvas(seconds: float) -> str:
+        return format_time(seconds)
+
     def draw_editor_bar(self):
-        self.canvas.delete("all")
-
-        if not self.is_loaded or self.duration <= 0:
-            self.canvas.create_line(
-                self.bar_left,
-                self.bar_y,
-                self.bar_right,
-                self.bar_y,
-                fill=COLORS["bar_bg"],
-                width=8,
-                capstyle=tk.ROUND
-            )
-            self.canvas.create_text(
-                self.canvas_width / 2,
-                self.canvas_height / 2,
-                text="Abre la herramienta para cargar la canción actual",
-                fill=COLORS["muted"],
-                font=("Arial", 10)
-            )
+        if not hasattr(self, "canvas_layers"):
             return
-
-        start_x = self.time_to_x(self.start_time)
-        end_x = self.time_to_x(self.end_time)
-        pos_x = self.time_to_x(self.position)
-
-        # Waveform base
-        self.draw_waveform_segment(self.bar_left, self.bar_right, selected=False)
-
-        # Zonas fuera del recorte, ligeramente apagadas
-        self.canvas.create_rectangle(
-            self.bar_left,
-            self.wave_top,
-            start_x,
-            self.wave_bottom,
-            fill="#07111F",
-            outline=""
-        )
-        self.canvas.create_rectangle(
-            end_x,
-            self.wave_top,
-            self.bar_right,
-            self.wave_bottom,
-            fill="#07111F",
-            outline=""
-        )
-
-        # Waveform seleccionada en color accent
-        self.draw_waveform_segment(start_x, end_x, selected=True)
-
-        # Línea de base sutil
-        self.canvas.create_line(
-            self.bar_left,
-            self.bar_y,
-            self.bar_right,
-            self.bar_y,
-            fill=COLORS["bar_bg"],
-            width=2,
-            capstyle=tk.ROUND
-        )
-
-        # Tiradores IN/OUT
-        self.draw_handle(start_x, "IN")
-        self.draw_handle(end_x, "OUT")
-
-        # Cabezal reproducción
-        self.canvas.create_line(
-            pos_x,
-            self.wave_top - 8,
-            pos_x,
-            self.wave_bottom + 8,
-            fill=COLORS["text_strong"],
-            width=2
-        )
-        self.canvas.create_oval(
-            pos_x - 6,
-            self.bar_y - 6,
-            pos_x + 6,
-            self.bar_y + 6,
-            fill=COLORS["text_strong"],
-            outline=""
-        )
-
-        # tiempos extremos
-        self.canvas.create_text(
-            self.bar_left,
-            self.canvas_height - 12,
-            text=format_time(0),
-            anchor="w",
-            fill=COLORS["muted"],
-            font=("Arial", 9)
-        )
-        self.canvas.create_text(
-            self.bar_right,
-            self.canvas_height - 12,
-            text=format_time(self.duration),
-            anchor="e",
-            fill=COLORS["muted"],
-            font=("Arial", 9)
-        )
-
-        if self.hover_x is not None and self.hover_seconds is not None:
-            self.draw_tooltip(self.hover_x, self.hover_seconds)
+        try:
+            self.canvas_layers.draw()
+        except Exception as e:
+            log_exception("[EDITOR] Error dibujando canvas", e)
 
     def draw_waveform_segment(self, x1: float, x2: float, selected=False):
-        if not self.waveform_values:
-            self.canvas.create_line(
-                x1,
-                self.bar_y,
-                x2,
-                self.bar_y,
-                fill=COLORS["accent"] if selected else COLORS["bar_bg"],
-                width=6,
-                capstyle=tk.ROUND
-            )
+        if not hasattr(self, "canvas_layers"):
             return
-
-        x1 = max(self.bar_left, min(self.bar_right, x1))
-        x2 = max(self.bar_left, min(self.bar_right, x2))
-
-        if x2 <= x1:
-            return
-
-        total_width = self.bar_right - self.bar_left
-        bars = len(self.waveform_values)
-        bar_gap = 2
-        bar_w = max(1, total_width / bars - bar_gap)
-
-        color = COLORS["accent"] if selected else COLORS["bar_bg"]
-
-        mid = self.bar_y
-        max_h = (self.wave_bottom - self.wave_top) / 2
-
-        for i, value in enumerate(self.waveform_values):
-            bx = self.bar_left + i * (total_width / bars)
-
-            if bx < x1 or bx > x2:
-                continue
-
-            h = max(2, value * max_h)
-            self.canvas.create_rectangle(
-                bx,
-                mid - h,
-                bx + bar_w,
-                mid + h,
-                fill=color,
-                outline=""
-            )
+        self.canvas_layers.draw_waveform_segment(x1, x2, selected=selected)
 
     def draw_handle(self, x: float, label: str):
-        self.canvas.create_rectangle(
-            x - 3,
-            self.wave_top - 8,
-            x + 3,
-            self.wave_bottom + 8,
-            fill=COLORS["text_strong"],
-            outline=""
-        )
-        self.canvas.create_oval(
-            x - 10,
-            self.wave_top - 18,
-            x + 10,
-            self.wave_top + 2,
-            fill=COLORS["text_strong"],
-            outline=""
-        )
-        self.canvas.create_text(
-            x,
-            self.wave_top - 8,
-            text=label,
-            fill=COLORS["bg"],
-            font=("Arial", 7, "bold")
-        )
-
-    def draw_tooltip(self, x: int, seconds: float):
-        x = max(34, min(self.canvas_width - 34, x))
-        y = 10
-        text = format_time(seconds)
-
-        self.canvas.create_rectangle(
-            x - 26,
-            y - 10,
-            x + 26,
-            y + 12,
-            fill="#0F172A",
-            outline=COLORS["border"]
-        )
-        self.canvas.create_text(
-            x,
-            y + 1,
-            text=text,
-            fill=COLORS["text_strong"],
-            font=("Arial", 9, "bold")
-        )
+        if not hasattr(self, "canvas_layers"):
+            return
+        self.canvas_layers.draw_handle(x, label)
 
     def closest_handle(self, x: int):
         start_x = self.time_to_x(self.start_time)
@@ -1014,6 +869,12 @@ class TrackEditor(SectionCard):
         if not self.is_loaded:
             return
 
+        # Evita redibujar toda la waveform con cada píxel de movimiento.
+        # El tooltip sigue siendo fluido, pero sin machacar el canvas.
+        if self._last_hover_draw_x is not None and abs(event.x - self._last_hover_draw_x) < 4:
+            return
+
+        self._last_hover_draw_x = event.x
         self.hover_x = event.x
         self.hover_seconds = self.x_to_time(event.x)
         self.draw_editor_bar()
@@ -1021,6 +882,7 @@ class TrackEditor(SectionCard):
     def on_canvas_leave(self, event):
         self.hover_x = None
         self.hover_seconds = None
+        self._last_hover_draw_x = None
         self.draw_editor_bar()
 
     def update_drag(self, x: int, seek_if_position=False):
@@ -1069,22 +931,40 @@ class TrackEditor(SectionCard):
         self.play_from_position(self.position if self.position else self.start_time)
 
     def play_from_position(self, seconds: float):
+        editor_play_start = now_perf()
         if not self.is_loaded or not self.preview_file:
+            perf_log("editor.play_ignored_not_loaded")
             return
 
         seconds = max(self.start_time, min(seconds, self.end_time))
 
+        now_request = now_perf()
+        if (
+            self.has_audio_focus
+            and self.last_editor_play_request_seconds is not None
+            and abs(seconds - self.last_editor_play_request_seconds) < 0.05
+            and (now_request - self.last_editor_play_request_time) < 0.20
+        ):
+            perf_log("editor.play_duplicate_ignored", seconds=seconds)
+            return
+
+        self.last_editor_play_request_time = now_request
+        self.last_editor_play_request_seconds = seconds
+
         try:
             # Si el editor ya tiene el foco de audio, no recargamos el WAV.
-            # Esto hace mucho más fluido mover el cabezal / saltar segundos.
-            if not self.has_audio_focus:
-                # Aquí sí pausamos el reproductor inferior, porque el editor va a sonar.
-                self.stop_main_player()
-                pygame.mixer.music.stop()
-                pygame.mixer.music.load(self.preview_file)
-                self.has_audio_focus = True
+            self.audio_focus.has_focus = self.has_audio_focus
+            self.audio_focus.ensure_loaded(self.preview_file, self.stop_main_player)
+            self.has_audio_focus = self.audio_focus.has_focus
 
-            pygame.mixer.music.play(start=seconds)
+            audio_start = now_perf()
+            self.audio_focus.play(seconds)
+            perf_log(
+                "editor.play_call",
+                start=audio_start,
+                seconds=seconds,
+                reused_focus=self.has_audio_focus,
+            )
 
             self.position = seconds
             self.play_start_offset = seconds
@@ -1092,12 +972,32 @@ class TrackEditor(SectionCard):
 
             self.is_playing = True
             self.is_paused = False
+            visual_start = now_perf()
             self.set_editor_play_visual(True)
+            perf_log("editor.visual_icon_applied", start=visual_start, playing=True)
 
-            self.update_editor_loop()
+            perf_log(
+                "editor.click_to_play_done",
+                start=editor_play_start,
+                seconds=seconds,
+                focus=self.has_audio_focus,
+            )
+
+            self.start_editor_loop()
 
         except Exception as e:
+            log_exception("[EDITOR] Error reproduciendo selección", e)
+            perf_log("editor.play_error", error=str(e))
             self.status_label.configure(text=f"No se pudo reproducir selección: {e}")
+
+    def start_editor_loop(self):
+        try:
+            if self.editor_loop_after_id:
+                self.after_cancel(self.editor_loop_after_id)
+        except Exception:
+            pass
+        self.editor_loop_after_id = None
+        self.update_editor_loop()
 
     def pause_editor_audio(self):
         try:
@@ -1109,63 +1009,94 @@ class TrackEditor(SectionCard):
 
             self.is_playing = False
             self.is_paused = True
+            try:
+                if self.editor_loop_after_id:
+                    self.after_cancel(self.editor_loop_after_id)
+            except Exception:
+                pass
+            self.editor_loop_after_id = None
+            visual_start = now_perf()
             self.set_editor_play_visual(False)
+            perf_log("editor.visual_icon_applied", start=visual_start, playing=False)
             self.draw_editor_bar()
 
         except Exception:
             pass
 
-    def stop_editor_audio(self, reset_position=False, release_focus=True):
+    def stop_editor_audio(self, reset_position=True, release_focus=True):
         try:
-            # Solo paramos pygame si el audio activo pertenece al editor.
-            # Si pertenece al reproductor inferior, no lo tocamos.
-            if self.has_audio_focus:
-                pygame.mixer.music.stop()
-        except Exception:
-            pass
+            self.audio_focus.has_focus = self.has_audio_focus
+            self.audio_focus.stop(release_focus=release_focus)
+            self.has_audio_focus = self.audio_focus.has_focus
 
-        self.is_playing = False
-        self.is_paused = False
+            self.is_playing = False
+            self.is_paused = False
 
-        if release_focus:
-            self.has_audio_focus = False
+            try:
+                if self.editor_loop_after_id:
+                    self.after_cancel(self.editor_loop_after_id)
+            except Exception:
+                pass
+            self.editor_loop_after_id = None
 
-        if reset_position:
-            self.position = self.start_time
+            if reset_position:
+                self.position = self.start_time
 
-        try:
+            visual_start = now_perf()
             self.set_editor_play_visual(False)
-        except Exception:
-            pass
+            perf_log("editor.visual_icon_applied", start=visual_start, playing=False)
+            self.draw_editor_bar()
 
-        self.draw_editor_bar()
+        except Exception as e:
+            log_exception("[EDITOR] Error parando audio del editor", e)
 
     def external_stop(self):
         """
-        Lo llama el reproductor inferior cuando el usuario le da Play allí.
+        Lo llama el reproductor inferior justo antes de volver a sonar.
 
-        Si el editor tenía el foco de audio, lo soltamos y actualizamos SIEMPRE
-        su botón a Play. Así evitamos que visualmente quede como reproduciendo
-        aunque el audio activo ya sea el del reproductor inferior.
+        v35.10:
+        - Si el editor ya está parado y no tiene foco real de audio, no hacemos nada.
+        - Evitamos redibujar/cambiar iconos en cada seek del reproductor.
+        - Solo paramos/actualizamos visual cuando el editor estaba realmente activo.
         """
-        if self.has_audio_focus or self.is_playing or self.is_paused:
-            self.stop_editor_audio(reset_position=False, release_focus=True)
-            self.status_label.configure(text="Editor parado porque se inició el reproductor inferior.")
-        else:
-            # Por seguridad visual, aunque no tuviera foco, que nunca quede con botón II.
-            self.is_playing = False
-            self.is_paused = False
+        try:
+            audio_focus_active = bool(self.has_audio_focus)
             try:
-                self.set_editor_play_visual(False)
+                audio_focus_active = audio_focus_active or bool(self.audio_focus.has_focus)
             except Exception:
                 pass
 
+            # Camino rápido: editor ya parado y sin foco.
+            if not self.is_playing and not self.is_paused and not audio_focus_active:
+                return
+
+            if self.is_playing:
+                self.update_current_position()
+
+            self.stop_editor_audio(reset_position=False, release_focus=True)
+
+            self.is_playing = False
+            self.is_paused = False
+            self.has_audio_focus = False
+
+            try:
+                self.audio_focus.has_focus = False
+            except Exception:
+                pass
+
+            perf_log("editor.external_stop", position=self.position)
+
+        except Exception as e:
+            log_exception("[EDITOR] Error en external_stop", e)
+
     def update_current_position(self):
         if self.is_playing:
-            elapsed = time.time() - self.play_wall_time
-            self.position = min(self.end_time, self.play_start_offset + elapsed)
+            self.audio_focus.play_start_offset = self.play_start_offset
+            self.audio_focus.play_wall_time = self.play_wall_time
+            self.position = self.audio_focus.current_position(self.end_time)
 
     def update_editor_loop(self):
+        self.editor_loop_after_id = None
         if not self.is_loaded or not self.is_playing:
             return
 
@@ -1182,14 +1113,18 @@ class TrackEditor(SectionCard):
 
             self.has_audio_focus = False
 
+            visual_start = now_perf()
             self.set_editor_play_visual(False)
+            perf_log("editor.visual_icon_applied", start=visual_start, playing=False)
             self.draw_editor_bar()
             return
 
-        self.after(100, self.update_editor_loop)
+        self.editor_loop_after_id = self.after(100, self.update_editor_loop)
 
     def skip_seconds(self, seconds: float):
+        skip_start = now_perf()
         if not self.is_loaded:
+            perf_log("editor.skip_ignored_not_loaded")
             return
 
         self.update_current_position()
@@ -1202,6 +1137,14 @@ class TrackEditor(SectionCard):
         else:
             self.draw_editor_bar()
 
+        perf_log(
+            "editor.skip_done",
+            start=skip_start,
+            delta=seconds,
+            new_position=new_position,
+            playing=self.is_playing,
+        )
+
     def mark_start_here(self):
         if not self.is_loaded:
             return
@@ -1211,6 +1154,7 @@ class TrackEditor(SectionCard):
         self.schedule_refresh_track_selector()
         self.update_selection_label()
         self.draw_editor_bar()
+        perf_log("editor.mark_start", position=self.position, start_time=self.start_time)
 
     def mark_end_here(self):
         if not self.is_loaded:
@@ -1221,6 +1165,7 @@ class TrackEditor(SectionCard):
         self.schedule_refresh_track_selector()
         self.update_selection_label()
         self.draw_editor_bar()
+        perf_log("editor.mark_end", position=self.position, end_time=self.end_time)
 
     # ------------------------------------------------------------
     # Export folder
@@ -1301,20 +1246,15 @@ class TrackEditor(SectionCard):
         try:
             input_path = self.original_file
             folder = self.get_effective_export_folder()
-            base_name = os.path.splitext(os.path.basename(input_path))[0]
-
-            safe_start = format_time(self.start_time).replace(":", "-")
-            safe_end = format_time(self.end_time).replace(":", "-")
-
             selected_format = self.export_format_var.get()
-            extension, ffmpeg_audio_args = self.get_export_settings(selected_format)
 
-            output_path = os.path.join(
-                folder,
-                f"{base_name}_recorte_{safe_start}_{safe_end}.{extension}"
+            output_path, ffmpeg_audio_args = build_cut_output_path(
+                input_path=input_path,
+                folder=folder,
+                start_time=self.start_time,
+                end_time=self.end_time,
+                selected_format=selected_format,
             )
-
-            output_path = self.get_unique_path(output_path)
 
             command = [
                 get_ffmpeg_executable(),
@@ -1360,46 +1300,11 @@ class TrackEditor(SectionCard):
 
     @staticmethod
     def get_export_settings(selected_format: str):
-        """
-        Devuelve extensión y argumentos de FFmpeg.
-
-        Notas:
-        - FLAC/WAV no son mágicamente más calidad que la fuente, pero evitan volver
-          a perder calidad por compresión con pérdida.
-        - MP3/M4A/OGG son formatos con pérdida, útiles para tamaño/compatibilidad.
-        """
-        if selected_format == "WAV sin pérdida":
-            return "wav", ["-c:a", "pcm_s16le"]
-
-        if selected_format == "MP3 320 kbps":
-            return "mp3", ["-c:a", "libmp3lame", "-b:a", "320k"]
-
-        if selected_format == "M4A AAC 256 kbps":
-            return "m4a", ["-c:a", "aac", "-b:a", "256k"]
-
-        if selected_format == "OGG Vorbis alta":
-            return "ogg", ["-c:a", "libvorbis", "-q:a", "7"]
-
-        # Por defecto: FLAC. Sin pérdida y más compacto que WAV.
-        return "flac", ["-c:a", "flac", "-compression_level", "8"]
+        return service_get_export_settings(selected_format)
 
     @staticmethod
     def get_unique_path(path: str) -> str:
-        if not os.path.exists(path):
-            return path
-
-        folder = os.path.dirname(path)
-        stem, ext = os.path.splitext(os.path.basename(path))
-
-        counter = 2
-
-        while True:
-            candidate = os.path.join(folder, f"{stem}_{counter}{ext}")
-
-            if not os.path.exists(candidate):
-                return candidate
-
-            counter += 1
+        return service_get_unique_path(path)
 
     def update_selection_label(self):
         selected_duration = max(0, self.end_time - self.start_time)

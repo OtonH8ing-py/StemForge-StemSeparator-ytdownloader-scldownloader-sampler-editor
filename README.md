@@ -781,3 +781,152 @@ Cambios:
   - tramo de análisis reducido;
   - cromagrama STFT en vez de CQT para evitar análisis de 30s en canciones nuevas.
 - Se mantiene la caché y el branding visual de v34.11.
+
+
+## v35.1 - Métricas reales de rendimiento
+
+Cambios:
+- Añadido `src/perf_logger.py`.
+- Nuevos logs `[PERF]` para medir:
+  - descarga;
+  - preparación de preview;
+  - reproductor preparado;
+  - click/play del reproductor;
+  - pausa;
+  - cambio de pista;
+  - carga del editor;
+  - play/seek/saltos del editor.
+- No cambia la arquitectura de audio todavía: esta versión sirve para medir antes de optimizar más.
+
+
+## v35.1.1 - Fix Play del editor
+
+Cambios:
+- Corregido import faltante de `perf_logger` en `track_editor.py`.
+- El botón Play del editor vuelve a funcionar.
+- Si vuelve a fallar el play del editor, ahora se registra el error real en `app.log`.
+- Se mantienen las métricas `[PERF]` de v35.1.
+
+
+## v35.2 - Fluidez UI/audio loops
+
+Cambios:
+- Eliminados `update_idletasks()` forzados en IconButton y botones play/pause.
+- Evitados bucles duplicados de actualización en reproductor y editor al hacer muchos seeks.
+- Añadidos `start_player_loop()` y `start_editor_loop()` para cancelar el loop anterior antes de crear uno nuevo.
+- Métricas `[PERF]` reales para `player.play_call` y `player.click_to_play_done`.
+- Objetivo: reducir los ~0.35s de retardo vistos en play/pause/editor.
+
+
+## v35.3 - Audio first / visual diferido
+
+Cambios:
+- El audio se dispara primero y el cambio visual del icono play/pause se manda al ciclo idle de Tk.
+- Evita que un cambio de icono bloquee el click de play/seek.
+- Añadidas métricas:
+  - `player.visual_scheduled`
+  - `editor.visual_scheduled`
+- Objetivo: bajar los ~0.69-0.73s de `click_to_play_done` detectados en v35.2.
+
+
+## v35.3.1 - Fix arranque deferred visual
+
+Cambios:
+- Corregido `AttributeError: play_pause_visual_token` al arrancar.
+- `set_play_pause_visual()` y `set_editor_play_visual()` inicializan el token de forma segura si se llaman durante el build inicial de la UI.
+- Mantiene la optimización audio-first/deferred visual de v35.3.
+
+
+## v35.4 - Logger asíncrono y botones sincronizados
+
+Cambios:
+- El logger `[PERF]` ya no escribe en disco en el hilo de la UI.
+- Eliminado log síncrono `[PLAYER] play_from_position` del camino caliente.
+- Los botones play/pause vuelven a actualizarse de forma inmediata, pero sin `update_idletasks()`.
+- Corregida sensación de botón atrasado de v35.3.
+- Añadido filtro anti-doble-disparo en el editor para evitar el bug tipo “ve-ve-ve” al saltar al mismo punto.
+- Se mantienen métricas, pero ahora son mucho menos intrusivas.
+
+
+## v35.6 - Vuelta a iconos + cache visual
+
+Cambios:
+- Se revierte la idea de usar glyphs de texto en Play/Pause.
+- Reproductor y editor vuelven a usar los iconos PNG/CTkImage originales.
+- Se mantiene el logger `[PERF]` asíncrono de v35.4.
+- Nueva cache visual:
+  - si el botón ya está en pause, no se vuelve a reconfigurar al hacer seek;
+  - si ya está en play, no se vuelve a reconfigurar al pausar varias veces;
+  - reduce trabajo visual sin romper el diseño.
+- Pequeño filtro anti-doble-disparo del editor, sin tocar demasiado el flujo estable.
+
+
+## v35.7 - Limpieza de rendimiento
+
+Cambios:
+- Eliminado `update_idletasks()` forzado en `IconButton`.
+- Añadido `ENABLE_PERF_LOGS` en `config.py` para poder apagar métricas en releases finales.
+- Reducidos logs `[PERF] visual_cached` repetitivos.
+- Mantiene iconos PNG/CTkImage y cache visual de v35.6.
+- Objetivo: dejar la base más limpia y menos ruidosa antes de seguir optimizando editor/herramientas futuras.
+
+
+## v35.8 - Limpieza editor: servicios separados
+
+Cambios:
+- Nueva carpeta `src/editor_services/`.
+- Extraído cálculo de waveform a `waveform_service.py`.
+- Extraída lógica de exportación/formatos/rutas a `export_service.py`.
+- Añadido `audio_focus_service.py` para centralizar el foco de audio del editor.
+- `TrackEditor` sigue funcionando igual, pero queda menos acoplado a librosa/np/export/pygame.
+- Base preparada para futuras herramientas: separador de stems y mezclador de pistas.
+
+
+## v35.9 - Editor canvas layers
+
+Cambios:
+- Añadido `src/editor_services/canvas_layers.py`.
+- Separado el dibujo del canvas/waveform/tiradores/cabezal fuera de `TrackEditor`.
+- `TrackEditor` mantiene eventos y estado, pero ya no contiene todo el dibujo directamente.
+- Añadido pequeño throttling de hover para evitar redibujar la waveform por cada píxel del ratón.
+- Mantiene la lógica de audio y exportación de v35.8.
+
+
+## v35.9.1 - Fix canvas editor
+
+Cambios:
+- Corregido error `TrackEditor object has no attribute format_time_for_canvas`.
+- `canvas_layers.py` usa ahora `format_time()` directamente.
+- Añadida compatibilidad `format_time_for_canvas()` en `TrackEditor`.
+- Protegido `draw_editor_bar()` para que un fallo de dibujo no rompa el loop del editor.
+
+
+## v35.9.2 - Fix: cargar editor no roba audio
+
+Cambios:
+- `Usar canción actual` ya no llama a `disable_controls()` durante la carga.
+- Cargar una canción en el editor solo prepara preview/waveform; no toca pygame.
+- Se limpia cualquier `has_audio_focus` obsoleto del editor sin parar el reproductor inferior.
+- Al aplicar la pista cargada en editor, se fuerza `has_audio_focus=False`.
+- El editor solo roba audio cuando pulsas Play dentro del editor.
+
+
+## v35.9.3 - Fix handoff editor ↔ reproductor
+
+Cambios:
+- Recuperado `TrackEditor.external_stop()`, que se perdió en la refactorización.
+- Cuando el reproductor empieza a sonar, ahora el editor se detiene visual y lógicamente.
+- Si el editor estaba reproduciendo sin foco audible, se limpia el estado para que no parezca que sigue sonando.
+- `stop_editor_if_player_starts()` ya no oculta el error si falla el handoff.
+
+
+## v35.10 - Smart audio handoff
+
+Cambios:
+- El reproductor ya no llama de forma efectiva al editor en cada seek si el editor está parado.
+- `TrackEditor.external_stop()` ahora tiene camino rápido: si el editor ya está parado y sin foco, retorna sin tocar UI/audio.
+- Reduce logs y trabajo visual repetido tipo `editor.external_stop` durante seeks del reproductor.
+- Mantiene el handoff correcto:
+  - editor sonando -> play reproductor: editor se para;
+  - reproductor sonando -> play editor: reproductor se para;
+  - usar canción actual: no roba audio.
