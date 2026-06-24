@@ -930,3 +930,45 @@ Cambios:
   - editor sonando -> play reproductor: editor se para;
   - reproductor sonando -> play editor: reproductor se para;
   - usar canción actual: no roba audio.
+
+
+## v35.11 - Editor Load Service
+
+Cambios:
+- Añadido `src/editor_services/editor_load_service.py`.
+- Separada la carga/caché del editor fuera de `TrackEditor`.
+- El servicio del editor ahora centraliza:
+  - preview WAV;
+  - duración rápida;
+  - cache de waveform;
+  - generación de waveform cuando falta.
+- `TrackEditor` queda más centrado en UI, estado y eventos.
+- La carga del editor sigue sin robar audio al reproductor.
+- Base más limpia para futuras herramientas: stems y mezclador.
+
+
+## v35.11.1 - Fix: siguiente/anterior del reproductor con editor activo
+
+Cambios:
+- `player.prepare()` ahora hace handoff con el editor antes de cargar otra pista en pygame.
+- Esto cubre botones de siguiente/anterior/selección de pista, no solo Play.
+- `EditorAudioFocus` ahora recuerda qué preview WAV tiene cargado.
+- Si el editor intenta reproducir y pygame tiene cargada una pista del reproductor, recarga su preview WAV antes de hacer `play(start=...)`.
+- Evita el error `Position not implemented for music type` provocado por foco de audio obsoleto.
+
+
+## v35.12 - Tool Manager foundation
+
+Cambios:
+- Añadida carpeta `src/tool_manager/`.
+- Añadido registro central de herramientas:
+  - `ToolDefinition`
+  - `ToolRegistry`
+  - `build_default_tool_registry()`
+- Registradas herramientas:
+  - `track_editor`
+  - `music_analyzer`
+  - `stem_separator` desactivada/reservada
+  - `mixer` desactivada/reservada
+- Integración mínima en `main_window.py` con log de herramientas registradas.
+- No cambia comportamiento visual ni audio; es una base segura para futuras herramientas.

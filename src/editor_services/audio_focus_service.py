@@ -17,6 +17,7 @@ class EditorAudioFocus:
 
     def __init__(self):
         self.has_focus = False
+        self.loaded_preview_file = None
         self.play_start_offset = 0.0
         self.play_wall_time = 0.0
 
@@ -26,9 +27,12 @@ class EditorAudioFocus:
 
         if release_focus:
             self.has_focus = False
+            self.loaded_preview_file = None
 
     def ensure_loaded(self, preview_file: str, stop_main_player):
-        if self.has_focus:
+        # Si el reproductor ha cargado otra cosa en pygame, puede quedar una marca
+        # stale de foco. Solo reutilizamos si el preview del editor sigue siendo el mismo.
+        if self.has_focus and self.loaded_preview_file == preview_file:
             return
 
         stop_main_player()
@@ -36,6 +40,9 @@ class EditorAudioFocus:
 
         if preview_file and os.path.exists(preview_file):
             pygame.mixer.music.load(preview_file)
+            self.loaded_preview_file = preview_file
+        else:
+            self.loaded_preview_file = None
 
         self.has_focus = True
 

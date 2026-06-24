@@ -39,6 +39,7 @@ from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess
 from .perf_logger import now_perf, perf_log
 from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
+from .tool_manager import build_default_tool_registry
 
 
 class DownloaderApp(ctk.CTk):
@@ -59,6 +60,7 @@ class DownloaderApp(ctk.CTk):
         self.downloader = DownloaderEngine()
         self.analyzer = AudioAnalyzer()
         self.icons = IconStore()
+        self.tool_registry = build_default_tool_registry()
 
         self.last_downloaded_file = None
         self.current_player_file = None
@@ -77,6 +79,7 @@ class DownloaderApp(ctk.CTk):
         self.log(f"FFmpeg interno existe: {BUNDLED_FFMPEG_EXE} -> {__import__('os').path.exists(BUNDLED_FFMPEG_EXE)}")
         self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
         self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
+        self.log(f"Herramientas registradas: {', '.join(self.tool_registry.ids(include_disabled=True))}")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")

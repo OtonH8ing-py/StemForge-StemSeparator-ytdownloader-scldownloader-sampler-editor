@@ -12,11 +12,12 @@ from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
 from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
 from ..perf_logger import now_perf, perf_log
-from ..app_cache import ensure_preview_wav, get_audio_duration_fast, load_waveform_cache, save_waveform_cache
+from ..app_cache import get_audio_duration_fast
 from ..editor_services.waveform_service import build_waveform_values
 from ..editor_services.export_service import EXPORT_FORMATS, get_export_settings as service_get_export_settings, get_unique_path as service_get_unique_path, build_cut_output_path
 from ..editor_services.audio_focus_service import EditorAudioFocus
 from ..editor_services.canvas_layers import EditorCanvasLayers
+from ..editor_services.editor_load_service import EditorLoadService, EditorLoadResult
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 from .icon_loader import IconStore
@@ -94,6 +95,7 @@ class TrackEditor(SectionCard):
         # pertenece al editor. Esto evita que abrir/cargar el editor pare el
         # reproductor inferior por accidente.
         self.audio_focus = EditorAudioFocus()
+        self.load_service = EditorLoadService()
         self.has_audio_focus = False
         self.editor_loop_after_id = None
         self.editor_play_visual_token = 0
@@ -611,6 +613,7 @@ class TrackEditor(SectionCard):
             self.has_audio_focus = False
             try:
                 self.audio_focus.has_focus = False
+                self.audio_focus.loaded_preview_file = None
             except Exception:
                 pass
 
@@ -659,63 +662,30 @@ class TrackEditor(SectionCard):
 
     def _load_file_worker(self, file_path: str, token: str):
         try:
-            start = time.perf_counter()
-            log_to_file(f"[EDITOR] preparing preview file={file_path}")
+            result = self.load_service.load(file_path)
 
-            preview_wav, generated = ensure_preview_wav(file_path)
             if self.load_token != token:
-                log_to_file("[EDITOR] worker ignored: token changed after preview")
+                log_to_file("[EDITOR] worker ignored: token changed after load service")
                 return
 
-            duration = get_audio_duration_fast(preview_wav)
-
-            waveform_start = time.perf_counter()
-            waveform_values = load_waveform_cache(file_path)
-            if waveform_values is None:
-                waveform_values = build_waveform_values(preview_wav)
-                save_waveform_cache(file_path, waveform_values)
-                log_to_file(f"[EDITOR] waveform generated in {time.perf_counter() - waveform_start:.2f}s")
-            else:
-                log_to_file(f"[EDITOR] waveform cache hit in {time.perf_counter() - waveform_start:.2f}s")
-
-            self.after(
-                0,
-                lambda: self._apply_loaded_file(
-                    file_path=file_path,
-                    preview_wav=preview_wav,
-                    duration=duration,
-                    waveform_values=waveform_values,
-                    token=token,
-                    elapsed=time.perf_counter() - start,
-                    generated=generated,
-                )
-            )
+            self.after(0, lambda r=result, t=token: self._apply_loaded_file(r, t))
 
         except Exception as e:
             msg = str(e)
             log_exception("[EDITOR] Error cargando editor", e)
             self.after(0, lambda m=msg, t=token: self._editor_load_failed(m, t))
 
-    def _apply_loaded_file(
-        self,
-        file_path: str,
-        preview_wav: str,
-        duration: float,
-        waveform_values,
-        token: str,
-        elapsed: float,
-        generated: bool,
-    ):
+    def _apply_loaded_file(self, result: EditorLoadResult, token: str):
         if self.load_token != token:
             log_to_file("[EDITOR] apply ignored: token changed")
             return
 
         self.is_loading = False
         self.loading_file = None
-        self.original_file = file_path
-        self.preview_file = preview_wav
-        self.duration = duration
-        self.waveform_values = waveform_values or []
+        self.original_file = result.file_path
+        self.preview_file = result.preview_wav
+        self.duration = result.duration
+        self.waveform_values = result.waveform_values or []
 
         self.start_time = 0.0
         self.end_time = self.duration
@@ -731,6 +701,7 @@ class TrackEditor(SectionCard):
         self.has_audio_focus = False
         try:
             self.audio_focus.has_focus = False
+            self.audio_focus.loaded_preview_file = None
         except Exception:
             pass
 
@@ -742,8 +713,13 @@ class TrackEditor(SectionCard):
         self.status_label.configure(
             text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte."
         )
-        self.log(f"Editor cargado con: {os.path.basename(file_path)} ({elapsed:.2f}s)")
-        log_to_file(f"[EDITOR] loaded elapsed={elapsed:.2f}s generated_preview={generated} file={file_path}")
+        self.log(f"Editor cargado con: {os.path.basename(result.file_path)} ({result.elapsed:.2f}s)")
+        log_to_file(
+            f"[EDITOR] loaded elapsed={result.elapsed:.2f}s "
+            f"generated_preview={result.generated_preview} "
+            f"waveform_generated={result.waveform_generated} "
+            f"file={result.file_path}"
+        )
 
     def _editor_load_failed(self, message: str, token: str):
         if self.load_token != token:
@@ -1081,6 +1057,7 @@ class TrackEditor(SectionCard):
 
             try:
                 self.audio_focus.has_focus = False
+                self.audio_focus.loaded_preview_file = None
             except Exception:
                 pass
 

@@ -692,6 +692,14 @@ class IntegratedPlayer(ctk.CTkFrame):
             playing=self.is_playing,
         )
 
+        # Si el editor estaba sonando y el usuario cambia/selecciona pista desde
+        # el reproductor, primero hacemos handoff. No solo en Play: prepare()
+        # también carga audio en pygame.
+        try:
+            self.on_play_start()
+        except Exception:
+            pass
+
         # Marcamos la pista visualmente al instante, pero sin refrescar toda la carpeta.
         self.original_file = file_path
         self.update_current_track_highlight()
