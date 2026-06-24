@@ -1,6 +1,7 @@
 import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
+from .icon_loader import IconStore
 
 
 class SectionCard(ctk.CTkFrame):
@@ -25,13 +26,23 @@ class SectionCard(ctk.CTkFrame):
         self.is_expanded = start_expanded
         self.on_expand = on_expand
         self.on_collapse = on_collapse
+        self.icons = IconStore()
 
         self.header = ctk.CTkFrame(self, fg_color="transparent")
         self.header.pack(fill="x", padx=18, pady=(16, 10))
 
+        icon_image = None
+        icon_text = icon
+
+        if isinstance(icon, str) and icon.startswith("icon:"):
+            icon_name = icon.split(":", 1)[1]
+            icon_image = self.icons.get(icon_name, size=(20, 20), variant="cyan")
+            icon_text = ""
+
         self.badge = ctk.CTkLabel(
             self.header,
-            text=icon,
+            text=icon_text,
+            image=icon_image,
             width=36,
             height=36,
             fg_color=COLORS["accent_soft"],

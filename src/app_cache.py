@@ -126,7 +126,7 @@ def ensure_analysis_wav(
     file_path: str,
     sample_rate: int = 22050,
     offset_seconds: int = 20,
-    duration_seconds: int = 120,
+    duration_seconds: int = 70,
 ) -> tuple[str, bool]:
     """
     Crea un WAV ligero solo para análisis musical.

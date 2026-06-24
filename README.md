@@ -651,3 +651,133 @@ Cambios:
 - Si un WAV de análisis queda vacío/corrupto, se borra y se regenera.
 - Mantiene caché de resultados por canción original.
 - Mantiene las mejoras visuales de botones y selector de v33.10.
+
+
+## v34.1 - Iconos reales en reproductor/editor
+
+Cambios:
+- Integrado `icon_pack_64_transparent`.
+- Copiados iconos blancos y cyan a `assets/icons/`.
+- `IconStore` ahora soporta nombres con y sin prefijo `icon_`, y variante cyan.
+- Reproductor inferior:
+  - Play/Pause ahora usa imagen, no texto Unicode.
+  - Previous/Next usan imagen.
+  - Volumen y playlist usan imagen.
+  - El botón play/pause mantiene tamaño fijo real.
+- Editor:
+  - Play/Pause usa imagen.
+  - Back 5 / Forward 10 usan imagen.
+  - Botones secundarios pueden usar iconos: export, folder, use current.
+
+
+## v34.2 - Fix iconos visibles
+
+Cambios:
+- Los controles de reproductor/editor usan iconos cyan para mejorar visibilidad.
+- El botón de portapapeles ahora tiene icono real y tamaño mayor.
+- Los iconos de cabecera de secciones usan imágenes cyan:
+  - Nueva descarga
+  - Análisis musical
+  - Editar pista
+- Botones de carpeta usan imagen en vez de emoji.
+
+
+## v34.4 - Botones de icono robustos
+
+Cambios:
+- Añadido `src/components/icon_button.py`.
+- Los botones de transporte del reproductor ya no usan `CTkButton` directo:
+  - previous
+  - play/pause
+  - next
+- Los botones de transporte del editor también usan `IconButton`:
+  - back 5
+  - play/pause
+  - forward 10
+- El botón de portapapeles también usa `IconButton`.
+- `IconButton` usa `CTkFrame + CTkLabel`, que muestra imágenes de forma más estable que CTkButton icon-only.
+
+
+## v34.5 - Estado visual instantáneo de reproductores
+
+Cambios:
+- Iconos centrales Play/Pause ahora usan variante negra sobre botón claro.
+- Iconos laterales Previous/Next/Back/Forward se mantienen cyan.
+- Actualización visual inmediata antes de operaciones de audio.
+- `IconButton` limpia la imagen anterior antes de pintar la nueva para evitar superposición.
+- Forzado de `update_idletasks()` tras cambiar icono para reducir delay visual.
+
+
+## v34.6 - Sincronización real Play/Pause
+
+Cambios:
+- Reproductor inferior: el icono cambia justo después de ejecutar play/pause/unpause.
+- Corregido bug donde el reproductor inferior quedaba siempre mostrando Play.
+- Editor: mismo criterio de sincronización para play/pause.
+- Se conserva la funcionalidad de parar el reproductor contrario cuando empieza el otro.
+- `IconButton` deja de limpiar en blanco antes de cambiar icono para evitar micro-flicker.
+
+
+## v34.7 - Fix superposición al cambiar entre reproductor y editor
+
+Cambios:
+- Arreglado bug al pulsar Play en el editor mientras sonaba el reproductor inferior.
+- `stop_player_for_editor()` ya no usa `play_pause_button.configure(text="▶")`.
+- Ahora usa `player.set_play_pause_visual(False)`, el método correcto del botón con imagen.
+- `IconButton` queda protegido contra llamadas antiguas `configure(text="...")` para evitar superponer icono + texto.
+- Se mantiene la sincronización de v34.6.
+
+
+## v34.8 - Branding y renombrado
+
+- Renombrado visual de la app a **FastSamplerDownloaderEditor (FSDLE)**.
+- Integrados los nuevos logos oficiales en el hero, panel Acerca de y assets de branding.
+- Añadidos archivos con nombres claros: `fsdle_logo_mark.png`, `fsdle_wordmark.png`, `fsdle_logo_full.png`.
+- Icono de ventana aplicado desde el isotipo principal cuando está disponible.
+
+
+## v34.9 - Logos PNG transparentes reales
+
+Cambios:
+- Sustituidos los logos anteriores por los nuevos PNG con transparencia real.
+- `fsdle_logo_mark.png` actualizado.
+- `fsdle_wordmark.png` actualizado.
+- `fsdle_logo_full.png` regenerado como composición transparente.
+- Añadido `fsdle_logo_mark.ico` para uso futuro en build/instalador.
+- Ajustadas proporciones de logo en header y panel Acerca de.
+
+
+## v34.10 - Prioridad de reproductor tras descarga
+
+Cambios:
+- Las acciones de UI tras descargar ahora se ejecutan en el hilo principal.
+- Eliminado el `messagebox` de descarga completada que bloqueaba el `after()` del reproductor.
+- Tras descargar, se prioriza:
+  1. refrescar biblioteca,
+  2. preparar reproductor,
+  3. lanzar análisis automático,
+  4. refrescar selector del editor sin cargar waveform.
+- Esto evita que el editor genere waveform antes que el reproductor y ralentice la carga.
+
+
+## v34.11 - Pulido visual final antes de Git
+
+Cambios:
+- Añadidos iconos reales cyan en:
+  - Acerca de la app
+  - Registro
+- Ajustada paleta principal de botones/acento hacia el cyan de los logos/iconos.
+- Iconos de secciones un poco más visibles.
+- Folder/Open/Download usan variante cyan donde aplica.
+
+
+## v34.12 - Fluidez de reproductor/editor
+
+Cambios:
+- El reproductor ya no recarga el WAV si ya tiene el foco de audio.
+- El editor ya no recarga el WAV al mover cabezal/saltar mientras ya está reproduciendo.
+- Biblioteca: tras descargar se añade la canción nueva sin reconstruir toda la lista.
+- Análisis musical más rápido:
+  - tramo de análisis reducido;
+  - cromagrama STFT en vez de CQT para evitar análisis de 30s en canciones nuevas.
+- Se mantiene la caché y el branding visual de v34.11.

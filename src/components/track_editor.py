@@ -16,10 +16,14 @@ from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
 from ..app_cache import ensure_preview_wav, get_audio_duration_fast, load_waveform_cache, save_waveform_cache
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
+from .icon_loader import IconStore
+from .icon_button import IconButton
 
 
 PLAY_ICON = "▶"
 PAUSE_ICON = "⏸"
+EDITOR_ICON_SIZE = (24, 24)
+EDITOR_NAV_ICON_SIZE = (20, 20)
 
 class TrackEditor(SectionCard):
     """
@@ -47,7 +51,7 @@ class TrackEditor(SectionCard):
         super().__init__(
             parent,
             title="Editar pista",
-            icon="✂",
+            icon="icon:scissors",
             subtitle="Recorta una parte de la canción actual y expórtala como archivo nuevo.",
             start_expanded=False,
             on_expand=self.on_expand_editor,
@@ -113,6 +117,7 @@ class TrackEditor(SectionCard):
 
         self.track_selector_var = tk.StringVar(value="Elegir pista del editor")
         self.selector_name_to_path = {}
+        self.icons = IconStore()
         self._last_selector_signature = None
         self._selector_refresh_after_id = None
         self._build_editor_ui()
@@ -123,6 +128,35 @@ class TrackEditor(SectionCard):
     # ------------------------------------------------------------
     # UI
     # ------------------------------------------------------------
+
+    def _get_icon(self, name: str, size=(20, 20), variant: str = "white"):
+        try:
+            return self.icons.get(name, size=size, variant=variant)
+        except Exception:
+            return None
+
+    def _button_image_kwargs(self, icon_name: str, fallback_text: str, size=(20, 20), variant: str = "white"):
+        icon = self._get_icon(icon_name, size=size, variant=variant)
+        if icon:
+            return {"image": icon, "text": ""}
+        return {"image": None, "text": fallback_text}
+
+    def set_editor_play_visual(self, playing: bool, state: str | None = None):
+        if not hasattr(self, "play_button"):
+            return
+
+        icon_name = "pause" if playing else "play"
+        fallback = PAUSE_ICON if playing else PLAY_ICON
+        kwargs = self._button_image_kwargs(icon_name, fallback, EDITOR_ICON_SIZE, variant="black")
+
+        if state is not None:
+            kwargs["state"] = state
+
+        self.play_button.configure(**kwargs)
+        try:
+            self.play_button.update_idletasks()
+        except Exception:
+            pass
 
     def _build_editor_ui(self):
         body = self.body
@@ -174,6 +208,8 @@ class TrackEditor(SectionCard):
         self.reload_button = ctk.CTkButton(
             self.top_row,
             text="Usar canción actual",
+            image=self._get_icon("use_current", size=(16, 16)),
+            compound="left",
             command=self.load_current_track,
             width=150,
             height=34,
@@ -218,9 +254,8 @@ class TrackEditor(SectionCard):
         self.transport_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.transport_row.pack(anchor="center", pady=(0, 8))
 
-        self.back_button = ctk.CTkButton(
+        self.back_button = IconButton(
             self.transport_row,
-            text="↶ 5",
             command=lambda: self.skip_seconds(-5),
             width=42,
             height=42,
@@ -232,12 +267,12 @@ class TrackEditor(SectionCard):
             border_width=1,
             border_color=COLORS["border"],
             font=("Arial", 12, "bold"),
+            **self._button_image_kwargs("back_5", "↶ 5", EDITOR_NAV_ICON_SIZE, variant="cyan"),
         )
         self.back_button.grid(row=0, column=0, padx=6)
 
-        self.play_button = ctk.CTkButton(
+        self.play_button = IconButton(
             self.transport_row,
-            text=PLAY_ICON,
             command=self.toggle_play_selection,
             width=50,
             height=50,
@@ -247,12 +282,12 @@ class TrackEditor(SectionCard):
             text_color=COLORS["bg"],
             corner_radius=25,
             font=("Segoe UI Symbol", 18, "bold"),
+            **self._button_image_kwargs("play", PLAY_ICON, EDITOR_ICON_SIZE, variant="black"),
         )
         self.play_button.grid(row=0, column=1, padx=6)
 
-        self.forward_button = ctk.CTkButton(
+        self.forward_button = IconButton(
             self.transport_row,
-            text="10 ↷",
             command=lambda: self.skip_seconds(10),
             width=42,
             height=42,
@@ -264,6 +299,7 @@ class TrackEditor(SectionCard):
             border_width=1,
             border_color=COLORS["border"],
             font=("Arial", 12, "bold"),
+            **self._button_image_kwargs("forward_10", "10 ↷", EDITOR_NAV_ICON_SIZE, variant="cyan"),
         )
         self.forward_button.grid(row=0, column=2, padx=6)
 
@@ -342,6 +378,8 @@ class TrackEditor(SectionCard):
         self.choose_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
             text="Elegir destino",
+            image=self._get_icon("choose_folder", size=(16, 16)),
+            compound="left",
             command=self.choose_export_folder,
             width=130,
             height=32,
@@ -356,6 +394,8 @@ class TrackEditor(SectionCard):
         self.reset_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
             text="Usar carpeta trabajo",
+            image=self._get_icon("folder_work", size=(16, 16)),
+            compound="left",
             command=self.reset_export_folder,
             width=150,
             height=32,
@@ -692,7 +732,7 @@ class TrackEditor(SectionCard):
             return []
 
     def enable_controls(self):
-        self.play_button.configure(state="normal", text=PLAY_ICON)
+        self.set_editor_play_visual(False, state="normal")
         self.back_button.configure(state="normal")
         self.forward_button.configure(state="normal")
         self.mark_start_button.configure(state="normal")
@@ -704,7 +744,7 @@ class TrackEditor(SectionCard):
             self.stop_editor_audio(reset_position=False, release_focus=True)
 
         self.is_loaded = False
-        self.play_button.configure(state="disabled", text=PLAY_ICON)
+        self.set_editor_play_visual(False, state="disabled")
         self.back_button.configure(state="disabled")
         self.forward_button.configure(state="disabled")
         self.mark_start_button.configure(state="disabled")
@@ -1035,14 +1075,16 @@ class TrackEditor(SectionCard):
         seconds = max(self.start_time, min(seconds, self.end_time))
 
         try:
-            # Aquí sí pausamos el reproductor inferior, porque el editor va a sonar.
-            self.stop_main_player()
+            # Si el editor ya tiene el foco de audio, no recargamos el WAV.
+            # Esto hace mucho más fluido mover el cabezal / saltar segundos.
+            if not self.has_audio_focus:
+                # Aquí sí pausamos el reproductor inferior, porque el editor va a sonar.
+                self.stop_main_player()
+                pygame.mixer.music.stop()
+                pygame.mixer.music.load(self.preview_file)
+                self.has_audio_focus = True
 
-            pygame.mixer.music.stop()
-            pygame.mixer.music.load(self.preview_file)
             pygame.mixer.music.play(start=seconds)
-
-            self.has_audio_focus = True
 
             self.position = seconds
             self.play_start_offset = seconds
@@ -1050,8 +1092,8 @@ class TrackEditor(SectionCard):
 
             self.is_playing = True
             self.is_paused = False
+            self.set_editor_play_visual(True)
 
-            self.play_button.configure(text=PAUSE_ICON)
             self.update_editor_loop()
 
         except Exception as e:
@@ -1067,8 +1109,7 @@ class TrackEditor(SectionCard):
 
             self.is_playing = False
             self.is_paused = True
-
-            self.play_button.configure(text=PLAY_ICON)
+            self.set_editor_play_visual(False)
             self.draw_editor_bar()
 
         except Exception:
@@ -1093,7 +1134,7 @@ class TrackEditor(SectionCard):
             self.position = self.start_time
 
         try:
-            self.play_button.configure(text=PLAY_ICON)
+            self.set_editor_play_visual(False)
         except Exception:
             pass
 
@@ -1115,7 +1156,7 @@ class TrackEditor(SectionCard):
             self.is_playing = False
             self.is_paused = False
             try:
-                self.play_button.configure(text=PLAY_ICON)
+                self.set_editor_play_visual(False)
             except Exception:
                 pass
 
@@ -1141,7 +1182,7 @@ class TrackEditor(SectionCard):
 
             self.has_audio_focus = False
 
-            self.play_button.configure(text=PLAY_ICON)
+            self.set_editor_play_visual(False)
             self.draw_editor_bar()
             return
 

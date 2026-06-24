@@ -1,4 +1,4 @@
-# DescargadorLocal
+# FastSamplerDownloaderEditor (FSDLE)
 # Desarrollado por Adrian Oton
 # © 2026 Adrian Oton. Todos los derechos reservados.
 import sys

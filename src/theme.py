@@ -7,10 +7,10 @@ COLORS = {
     "card_3": "#1F2A3D",
     "card_hover": "#243247",
 
-    "accent": "#14B8A6",
-    "accent_hover": "#2DD4BF",
-    "accent_soft": "#0F2F35",
-    "accent_soft_2": "#0A2025",
+    "accent": "#08AFCB",
+    "accent_hover": "#12C6E2",
+    "accent_soft": "#0B2B36",
+    "accent_soft_2": "#071E28",
 
     "text": "#E5E7EB",
     "text_strong": "#F8FAFC",

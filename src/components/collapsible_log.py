@@ -1,6 +1,7 @@
 import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
+from .icon_loader import IconStore
 from ..app_logger import log_to_file
 
 
@@ -15,9 +16,20 @@ class CollapsibleLog(ctk.CTkFrame):
         )
 
         self.is_open = False
+        self.icons = IconStore()
 
         self.header = ctk.CTkFrame(self, fg_color="transparent")
         self.header.pack(fill="x", padx=18, pady=14)
+
+        self.title_icon = ctk.CTkLabel(
+            self.header,
+            text="",
+            image=self.icons.get("log", size=(20, 20), variant="cyan"),
+            width=28,
+            height=28,
+            fg_color="transparent",
+        )
+        self.title_icon.pack(side="left", padx=(0, 8))
 
         self.title = ctk.CTkLabel(
             self.header,

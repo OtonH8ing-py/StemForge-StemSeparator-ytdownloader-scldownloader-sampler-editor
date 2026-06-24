@@ -12,12 +12,16 @@ from .utils import ensure_dir, format_time
 from .app_logger import log_to_file, log_exception
 from .app_cache import ensure_preview_wav, get_audio_duration_fast, trim_preview_cache
 from .theme import COLORS, FONTS, SIZES
+from .components.icon_loader import IconStore
+from .components.icon_button import IconButton
 
 
 PLAY_ICON = "▶"
 PAUSE_ICON = "⏸"
-PLAYER_BUTTON_WIDTH = 42
-PLAYER_BUTTON_HEIGHT = 42
+PLAYER_BUTTON_WIDTH = 46
+PLAYER_BUTTON_HEIGHT = 46
+PLAYER_ICON_SIZE = (26, 26)
+PLAYER_NAV_ICON_SIZE = (22, 22)
 
 class IntegratedPlayer(ctk.CTkFrame):
     """
@@ -58,6 +62,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.is_loaded = False
         self.is_playing = False
         self.is_paused = False
+        self.has_audio_focus = False
 
         self.position = 0.0
         self.start_time = 0.0
@@ -68,8 +73,9 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.list_open = False
 
         self.volume_var = ctk.DoubleVar(value=80)
+        self.icons = IconStore()
 
-        self.marquee_text = "Descarga una canción o elige una de la carpeta."
+        self.marquee_text = "Descarga una canción o elige una del espacio de trabajo."
         self.marquee_x = 0
         self.marquee_direction = -1
         self.marquee_pause_ticks = 0
@@ -86,6 +92,35 @@ class IntegratedPlayer(ctk.CTkFrame):
 
     def log(self, text: str):
         self.log_callback(text)
+
+    def _get_icon(self, name: str, size=(20, 20), variant: str = "white"):
+        try:
+            return self.icons.get(name, size=size, variant=variant)
+        except Exception:
+            return None
+
+    def _button_image_kwargs(self, icon_name: str, fallback_text: str, size=(20, 20), variant: str = "white"):
+        icon = self._get_icon(icon_name, size=size, variant=variant)
+        if icon:
+            return {"image": icon, "text": ""}
+        return {"image": None, "text": fallback_text}
+
+    def set_play_pause_visual(self, playing: bool, state: str | None = None):
+        if not hasattr(self, "play_pause_button"):
+            return
+
+        icon_name = "pause" if playing else "play"
+        fallback = PAUSE_ICON if playing else PLAY_ICON
+        kwargs = self._button_image_kwargs(icon_name, fallback, PLAYER_ICON_SIZE, variant="black")
+
+        if state is not None:
+            kwargs["state"] = state
+
+        self.play_pause_button.configure(**kwargs)
+        try:
+            self.play_pause_button.update_idletasks()
+        except Exception:
+            pass
 
     def _build_ui(self):
         self.track_list_container = ctk.CTkFrame(
@@ -123,7 +158,8 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.badge = ctk.CTkLabel(
             self.info_frame,
-            text="🎧",
+            text="",
+            image=self._get_icon("music", size=(18, 18), variant="cyan"),
             width=40,
             height=40,
             fg_color=COLORS["accent_soft"],
@@ -162,52 +198,52 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.controls_frame = ctk.CTkFrame(self.center_frame, fg_color="transparent")
         self.controls_frame.pack(anchor="center", pady=(3, 3))
 
-        self.prev_button = ctk.CTkButton(
+        self.prev_button = IconButton(
             self.controls_frame,
-            text="⏮",
             command=self.previous_track,
-            width=38,
-            height=38,
+            width=46,
+            height=46,
             state="disabled",
             fg_color=COLORS["card_2"],
             hover_color=COLORS["card_hover"],
             text_color=COLORS["text"],
             font=("Arial", 12),
-            corner_radius=19,
+            corner_radius=23,
             border_width=1,
             border_color=COLORS["border"],
+            **self._button_image_kwargs("previous", "⏮", PLAYER_NAV_ICON_SIZE, variant="cyan"),
         )
         self.prev_button.grid(row=0, column=0, padx=5)
 
-        self.play_pause_button = ctk.CTkButton(
+        self.play_pause_button = IconButton(
             self.controls_frame,
-            text=PLAY_ICON,
             command=self.toggle_play_pause,
-            width=42,
-            height=42,
+            width=46,
+            height=46,
             state="disabled",
             fg_color=COLORS["text_strong"],
             hover_color="#DCE3EB",
             text_color=COLORS["bg"],
             font=("Segoe UI Symbol", 17, "bold"),
-            corner_radius=21,
+            corner_radius=23,
+            **self._button_image_kwargs("play", PLAY_ICON, PLAYER_ICON_SIZE, variant="black"),
         )
         self.play_pause_button.grid(row=0, column=1, padx=5)
 
-        self.next_button = ctk.CTkButton(
+        self.next_button = IconButton(
             self.controls_frame,
-            text="⏭",
             command=self.next_track,
-            width=38,
-            height=38,
+            width=46,
+            height=46,
             state="disabled",
             fg_color=COLORS["card_2"],
             hover_color=COLORS["card_hover"],
             text_color=COLORS["text"],
             font=("Arial", 12),
-            corner_radius=19,
+            corner_radius=23,
             border_width=1,
             border_color=COLORS["border"],
+            **self._button_image_kwargs("next", "⏭", PLAYER_NAV_ICON_SIZE, variant="cyan"),
         )
         self.next_button.grid(row=0, column=2, padx=5)
 
@@ -255,9 +291,11 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.volume_wrap = ctk.CTkFrame(self.right_tools, fg_color="transparent")
         self.volume_wrap.pack(side="left", padx=(0, 12))
 
+        volume_icon_image = self._get_icon("volume", size=(16, 16), variant="cyan")
         self.volume_icon = ctk.CTkLabel(
             self.volume_wrap,
-            text="◔",
+            text="" if volume_icon_image else "◔",
+            image=volume_icon_image,
             font=("Arial", 10),
             text_color=COLORS["muted"],
             width=18
@@ -287,10 +325,13 @@ class IntegratedPlayer(ctk.CTkFrame):
         )
         self.volume_label.pack(side="left")
 
+        playlist_icon = self._get_icon("playlist", size=(16, 16), variant="cyan")
         self.list_button = ctk.CTkButton(
             self.right_tools,
             text="Lista ▼",
-            width=94,
+            image=playlist_icon,
+            compound="left" if playlist_icon else None,
+            width=104,
             height=34,
             command=self.toggle_track_list,
             fg_color=COLORS["card_2"],
@@ -382,6 +423,57 @@ class IntegratedPlayer(ctk.CTkFrame):
             elif self.original_file and not self.is_loaded:
                 self.prepare(self.original_file, autoplay=False)
 
+    def add_file_to_library_fast(self, file_path: str):
+        """
+        Añade una canción nueva a la biblioteca sin reconstruir toda la lista.
+
+        Esto evita bloqueos perceptibles tras descargar cuando la carpeta ya
+        contiene muchas canciones.
+        """
+        if not file_path or not os.path.exists(file_path):
+            return
+
+        folder = os.path.dirname(file_path)
+        if not self.library_folder:
+            self.library_folder = folder
+
+        if os.path.abspath(folder) != os.path.abspath(self.library_folder):
+            self.library_folder = folder
+            self.refresh_library(selected_file=file_path)
+            return
+
+        abs_path = os.path.abspath(file_path)
+        known = {os.path.abspath(p) for p in self.library_files}
+
+        if abs_path not in known:
+            self.library_files.append(file_path)
+            self.library_files.sort(key=lambda p: os.path.getmtime(p))
+
+            name = os.path.basename(file_path)
+            btn = ctk.CTkButton(
+                self.track_list,
+                text=name,
+                anchor="w",
+                command=lambda p=file_path: self.select_track_from_list(p),
+                height=34,
+                fg_color="transparent",
+                hover_color=COLORS["card_hover"],
+                text_color=COLORS["text"],
+                corner_radius=10,
+                border_width=0
+            )
+            btn.pack(fill="x", padx=6, pady=2)
+            self.track_buttons[abs_path] = btn
+
+        self.original_file = file_path
+
+        nav_state = "normal" if len(self.library_files) > 1 else "disabled"
+        self.prev_button.configure(state=nav_state)
+        self.next_button.configure(state=nav_state)
+        self.list_button.configure(state="normal")
+        self.update_current_track_highlight()
+        self.set_track_title(os.path.basename(file_path))
+
     def refresh_library(self, selected_file: str | None = None):
         if not self.library_folder or not os.path.exists(self.library_folder):
             self.library_files = []
@@ -413,11 +505,11 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.track_buttons = {}
 
         if not self.library_files:
-            self.set_track_title("Descarga una canción o elige una de la carpeta.")
+            self.set_track_title("Descarga una canción o elige una del espacio de trabajo.")
             self.list_button.configure(state="disabled")
             self.prev_button.configure(state="disabled")
             self.next_button.configure(state="disabled")
-            self.play_pause_button.configure(state="disabled", text=PLAY_ICON)
+            self.set_play_pause_visual(False, state="disabled")
             if self.list_open:
                 self.track_list_container.pack_forget()
                 self.list_open = False
@@ -427,7 +519,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.prev_button.configure(state=nav_state)
         self.next_button.configure(state=nav_state)
         self.list_button.configure(state="normal")
-        self.play_pause_button.configure(state="normal" if self.is_loaded else "disabled")
+        self.set_play_pause_visual(self.is_playing, state="normal" if self.is_loaded else "disabled")
 
         current_name = os.path.basename(self.original_file) if self.original_file else os.path.basename(self.library_files[-1])
         self.set_track_title(current_name)
@@ -532,6 +624,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             pass
         self.is_playing = False
         self.is_paused = False
+        self.has_audio_focus = False
         self.is_loaded = False
         self.position = 0.0
         self.start_time = 0.0
@@ -544,7 +637,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.set_track_title(f"Cargando: {title}")
         else:
             self.set_track_title("Preparando nueva canción para el reproductor...")
-        self.play_pause_button.configure(state="disabled", text=PLAY_ICON)
+        self.set_play_pause_visual(False, state="disabled")
         self.current_time_label.configure(text="0:00")
         self.total_time_label.configure(text="0:00")
         self.draw_seek_bar(0)
@@ -646,6 +739,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.original_file = file_path
             self.preview_file = preview_wav
             self.duration = duration
+            self.has_audio_focus = True
 
             mixer_start = time.perf_counter()
             pygame.mixer.music.load(preview_wav)
@@ -683,7 +777,7 @@ class IntegratedPlayer(ctk.CTkFrame):
     def update_loaded_ui(self):
         filename = os.path.basename(self.original_file)
         self.set_track_title(filename)
-        self.play_pause_button.configure(state="normal", text=PLAY_ICON)
+        self.set_play_pause_visual(False, state="normal")
         self.current_time_label.configure(text="0:00")
         self.total_time_label.configure(text=format_time(self.duration))
         self.draw_seek_bar(0)
@@ -702,7 +796,7 @@ class IntegratedPlayer(ctk.CTkFrame):
                 self.is_playing = True
                 self.start_time = time.time()
                 self.start_offset = self.position
-                self.play_pause_button.configure(text=PAUSE_ICON)
+                self.set_play_pause_visual(True)
                 self.update_player_loop()
                 return
             self.play_from_position(self.position)
@@ -719,12 +813,13 @@ class IntegratedPlayer(ctk.CTkFrame):
             # Si el editor estaba sonando, se para y se actualiza su botón.
             self.on_play_start()
 
-            pygame.mixer.music.stop()
-
-            # Importante: el editor usa también pygame.mixer.music.
-            # Recargamos SIEMPRE el preview del reproductor antes de reproducir.
-            if self.preview_file and os.path.exists(self.preview_file):
-                pygame.mixer.music.load(self.preview_file)
+            # Si el mixer ya tiene cargado el preview del reproductor, no recargamos.
+            # Esto hace mucho más fluido seek/play desde el reproductor.
+            if not self.has_audio_focus:
+                pygame.mixer.music.stop()
+                if self.preview_file and os.path.exists(self.preview_file):
+                    pygame.mixer.music.load(self.preview_file)
+                self.has_audio_focus = True
 
             log_to_file(f"[PLAYER] play_from_position seconds={seconds}")
             pygame.mixer.music.play(start=seconds)
@@ -736,8 +831,8 @@ class IntegratedPlayer(ctk.CTkFrame):
 
             self.is_playing = True
             self.is_paused = False
+            self.set_play_pause_visual(True)
 
-            self.play_pause_button.configure(text=PAUSE_ICON)
             self.update_player_loop()
 
         except Exception as e:
@@ -751,7 +846,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             pygame.mixer.music.pause()
             self.is_playing = False
             self.is_paused = True
-            self.play_pause_button.configure(text=PLAY_ICON)
+            self.set_play_pause_visual(False)
         except Exception as e:
             self.log(f"Error pausando audio: {e}")
 
@@ -778,7 +873,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.is_playing = False
             self.is_paused = False
             self.position = 0.0
-            self.play_pause_button.configure(text=PLAY_ICON)
+            self.set_play_pause_visual(False)
             self.draw_seek_bar(0)
             self.current_time_label.configure(text="0:00")
             return

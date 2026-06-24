@@ -3,8 +3,9 @@ from pathlib import Path
 import customtkinter as ctk
 from PIL import Image
 
-from ..config import APP_NAME, APP_VERSION, APP_BASE_PATH
+from ..config import APP_NAME, APP_SHORT_NAME, APP_VERSION, APP_BASE_PATH
 from ..theme import COLORS, FONTS, SIZES
+from .icon_loader import IconStore
 
 
 class AboutPanel(ctk.CTkFrame):
@@ -19,13 +20,24 @@ class AboutPanel(ctk.CTkFrame):
 
         self.is_open = False
         self.logo_image = None
+        self.icons = IconStore()
 
         self.header = ctk.CTkFrame(self, fg_color="transparent")
         self.header.pack(fill="x", padx=18, pady=14)
 
+        self.title_icon = ctk.CTkLabel(
+            self.header,
+            text="",
+            image=self.icons.get("info", size=(20, 20), variant="cyan"),
+            width=28,
+            height=28,
+            fg_color="transparent",
+        )
+        self.title_icon.pack(side="left", padx=(0, 8))
+
         self.title = ctk.CTkLabel(
             self.header,
-            text=" ℹ️Acerca de la app",
+            text="Acerca de la app",
             font=FONTS["section"],
             text_color=COLORS["text"],
         )
@@ -47,20 +59,20 @@ class AboutPanel(ctk.CTkFrame):
 
         self.body = ctk.CTkFrame(self, fg_color="transparent")
 
-        logo_path = Path(APP_BASE_PATH) / "assets" / "logo.png"
+        logo_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_logo_full.png"
         if logo_path.exists():
             img = Image.open(logo_path)
             self.logo_image = ctk.CTkImage(
                 light_image=img,
                 dark_image=img,
-                size=(120, 120)
+                size=(620, 139)
             )
             self.logo_label = ctk.CTkLabel(
                 self.body,
                 text="",
                 image=self.logo_image
             )
-            self.logo_label.pack(pady=(0, 8))
+            self.logo_label.pack(pady=(0, 10))
         else:
             self.logo_placeholder = ctk.CTkLabel(
                 self.body,
@@ -76,7 +88,7 @@ class AboutPanel(ctk.CTkFrame):
 
         self.app_label = ctk.CTkLabel(
             self.body,
-            text=f"{APP_NAME} v{APP_VERSION}",
+            text=f"{APP_NAME} ({APP_SHORT_NAME}) v{APP_VERSION}",
             font=FONTS["section"],
             text_color=COLORS["text"],
         )
@@ -87,7 +99,7 @@ class AboutPanel(ctk.CTkFrame):
             text=(
                 "Herramienta local para contenido propio, libre, con permiso "
                 "o disponible legalmente para descarga. El usuario es responsable del uso."
-                "\n\nDescargadorLocal"
+                f"\n\n{APP_NAME} ({APP_SHORT_NAME})"
                 "\nDesarrollado por Adrian Oton"
                 "\n© 2026 Adrian Oton. Todos los derechos reservados."
             ),

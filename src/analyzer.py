@@ -14,7 +14,7 @@ class AudioAnalyzer:
             sr=22050,
             mono=True,
             offset=0,
-            duration=120
+            duration=60
         )
 
         if y is None or len(y) == 0:
@@ -43,7 +43,7 @@ class AudioAnalyzer:
         return round(tempo, 1)
 
     def estimate_key(self, y, sr) -> tuple[str, str]:
-        chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
+        chroma = librosa.feature.chroma_stft(y=y, sr=sr, hop_length=2048)
         chroma_mean = np.mean(chroma, axis=1)
 
         major_profile = np.array([

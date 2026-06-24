@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import threading
 import json
@@ -6,11 +7,14 @@ import sys
 import pygame
 
 import customtkinter as ctk
+from PIL import Image, ImageTk
 from tkinter import filedialog, messagebox
 
 from .config import (
     APP_NAME,
     APP_VERSION,
+    APP_SHORT_NAME,
+    APP_BASE_PATH,
     DEFAULT_OUTPUT_FOLDER,
     PLATFORMS,
     YOUTUBE_FORMATS,
@@ -30,6 +34,7 @@ from .components.section_card import SectionCard
 from .components.circular_progress import CircularProgress, TinySpinner
 from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
+from .components.icon_button import IconButton
 from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
 from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
@@ -39,11 +44,13 @@ class DownloaderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title(f"{APP_NAME} v{APP_VERSION}")
+        self.title(f"{APP_NAME} ({APP_SHORT_NAME}) v{APP_VERSION}")
         self.geometry("1040x940")
         self.minsize(960, 800)
         self.resizable(True, True)
         self.configure(fg_color=COLORS["bg"])
+        self._window_icon_photo = None
+        self._apply_brand_icon()
 
         self.output_folder = get_last_output_folder()
         ensure_dir(self.output_folder)
@@ -72,6 +79,19 @@ class DownloaderApp(ctk.CTk):
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
+
+    def _apply_brand_icon(self):
+        try:
+            icon_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_logo_mark.png"
+            if not icon_path.exists():
+                return
+            img = Image.open(icon_path).convert("RGBA")
+            img = img.resize((64, 64))
+            self._window_icon_photo = ImageTk.PhotoImage(img)
+            self.iconphoto(True, self._window_icon_photo)
+        except Exception:
+            # No bloquea la app si falla el icono de ventana.
+            pass
 
     def _build_ui(self):
         # Reproductor fijo abajo, fuera del scroll principal.
@@ -137,7 +157,7 @@ class DownloaderApp(ctk.CTk):
         self.download_card = SectionCard(
             self.main_frame,
             title="Nueva descarga",
-            icon="⬇",
+            icon="icon:download",
             subtitle="Pega un enlace, elige formato y descarga en tu carpeta actual.",
             start_expanded=True
         )
@@ -217,8 +237,8 @@ class DownloaderApp(ctk.CTk):
 
         self.download_button = ctk.CTkButton(
             self.download_side,
-            text="🚀 Descargar",
-            image=self.icons.get("download", size=(22, 22)),
+            text="Descargar",
+            image=self.icons.get("download", size=(22, 22), variant="cyan"),
             compound="left",
             command=self.start_download,
             width=152,
@@ -338,12 +358,15 @@ class DownloaderApp(ctk.CTk):
         self.clipboard_row = ctk.CTkFrame(self.url_box, fg_color="transparent")
         self.clipboard_row.pack(fill="x", padx=14, pady=(0, 12))
 
-        self.clipboard_button = ctk.CTkButton(
+        self.clipboard_button = IconButton(
             self.clipboard_row,
-            text="📋",
+            text=" ",
+            image=self.icons.get("clipboard", size=(24, 24), variant="cyan"),
+            compound="center",
+            anchor="center",
             command=self.paste_from_clipboard,
-            width=50,
-            height=50,
+            width=74,
+            height=44,
             font=("Segoe UI Emoji", 12),
             **self._button_style("normal")
         )
@@ -354,7 +377,9 @@ class DownloaderApp(ctk.CTk):
 
         self.folder_button = ctk.CTkButton(
             self.actions_row,
-            text="📁  Elegir carpeta",
+            text="Elegir carpeta",
+            image=self.icons.get("folder", size=(18, 18), variant="cyan"),
+            compound="left",
             command=self.choose_folder,
             width=170,
             height=40,
@@ -365,7 +390,9 @@ class DownloaderApp(ctk.CTk):
 
         self.open_folder_button = ctk.CTkButton(
             self.actions_row,
-            text="🗂  Abrir",
+            text="Abrir",
+            image=self.icons.get("open_folder", size=(18, 18), variant="cyan"),
+            compound="left",
             command=self.open_output_folder,
             width=126,
             height=40,
@@ -387,7 +414,7 @@ class DownloaderApp(ctk.CTk):
         self.analysis_frame = SectionCard(
             self.main_frame,
             title="Análisis musical",
-            icon="🎼",
+            icon="icon:analysis",
             subtitle="Automático: analiza canciones nuevas y guarda BPM/tonalidad en caché.",
             start_expanded=True
         )
@@ -481,7 +508,16 @@ class DownloaderApp(ctk.CTk):
 
             self.player.is_playing = False
             self.player.is_paused = False
-            self.player.play_pause_button.configure(text="▶", width=42, height=42)
+            self.player.has_audio_focus = False
+
+            # Importante:
+            # El reproductor inferior usa IconButton. No podemos hacer configure(text="▶")
+            # porque dejaría la imagen anterior pegada y podría superponer play/pause.
+            # Usamos su método visual oficial.
+            try:
+                self.player.set_play_pause_visual(False)
+            except Exception:
+                pass
 
             # Mantiene el punto donde iba la canción, no la reinicia.
             progress = (
@@ -615,7 +651,7 @@ class DownloaderApp(ctk.CTk):
     def set_download_button_state(self, enabled: bool):
         def update():
             if enabled:
-                self.download_button.configure(state="normal", text="🚀 Descargar")
+                self.download_button.configure(state="normal", text="Descargar")
             else:
                 self.download_button.configure(state="disabled", text="Descargando...")
         self.after(0, update)
@@ -696,7 +732,7 @@ class DownloaderApp(ctk.CTk):
 
             if downloaded_file:
                 self.log(f"Archivo actual detectado para reproductor/análisis: {downloaded_file}")
-                self.player.refresh_library(selected_file=downloaded_file)
+                self.player.add_file_to_library_fast(downloaded_file)
 
                 autoplay = self.player.is_playing
                 self.player.prepare(downloaded_file, autoplay=autoplay)

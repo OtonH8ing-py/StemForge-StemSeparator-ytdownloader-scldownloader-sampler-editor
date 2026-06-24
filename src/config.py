@@ -2,8 +2,9 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "DescargadorLocal"
-APP_VERSION = "0.5.11-performance-v33.11"
+APP_NAME = "FastSamplerDownloaderEditor"
+APP_SHORT_NAME = "FSDLE"
+APP_VERSION = "0.5.23-fluidity-v34.12"
 APP_AUTHOR = "Adrian Oton"
 APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
 APP_CONTACT = "adrianoton99@gmail.com"
@@ -49,7 +50,7 @@ SEEK_BAR_HEIGHT = 38
 
 PLAYER_TEMP_FOLDER = os.path.join(
     Path(os.getenv("TEMP", Path.home())),
-    "DescargadorLocalPlayer"
+    "FSDLEPlayer"
 )
 
 
@@ -58,14 +59,14 @@ def get_app_base_path() -> str:
     Devuelve la carpeta base de recursos de la app.
 
     - Desarrollo:
-      DescargadorLocal/
+      FastSamplerDownloaderEditor/
         app.py
         src/
         bin/
 
     - PyInstaller --onedir moderno:
-      dist/DescargadorLocal/
-        DescargadorLocal.exe
+      dist/FastSamplerDownloaderEditor/
+        FastSamplerDownloaderEditor.exe
         _internal/
           bin/
           assets/
