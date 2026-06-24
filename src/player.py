@@ -1,18 +1,23 @@
 import os
 import time
 import uuid
-import subprocess
+import threading
 
 import customtkinter as ctk
 import tkinter as tk
-import librosa
 import pygame
 
 from .config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable, VALID_MEDIA_EXTENSIONS
 from .utils import ensure_dir, format_time
-from .app_logger import run_subprocess_hidden, log_to_file, log_exception
+from .app_logger import log_to_file, log_exception
+from .app_cache import ensure_preview_wav, get_audio_duration_fast, trim_preview_cache
 from .theme import COLORS, FONTS, SIZES
 
+
+PLAY_ICON = "▶"
+PAUSE_ICON = "⏸"
+PLAYER_BUTTON_WIDTH = 42
+PLAYER_BUTTON_HEIGHT = 42
 
 class IntegratedPlayer(ctk.CTkFrame):
     """
@@ -59,6 +64,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.start_offset = 0.0
 
         self.load_token = None
+        self.prepare_after_id = None
         self.list_open = False
 
         self.volume_var = ctk.DoubleVar(value=80)
@@ -175,7 +181,7 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.play_pause_button = ctk.CTkButton(
             self.controls_frame,
-            text="▶",
+            text=PLAY_ICON,
             command=self.toggle_play_pause,
             width=42,
             height=42,
@@ -183,7 +189,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             fg_color=COLORS["text_strong"],
             hover_color="#DCE3EB",
             text_color=COLORS["bg"],
-            font=("Arial", 15, "bold"),
+            font=("Segoe UI Symbol", 17, "bold"),
             corner_radius=21,
         )
         self.play_pause_button.grid(row=0, column=1, padx=5)
@@ -396,42 +402,78 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.update_library_ui()
 
     def update_library_ui(self):
+        """
+        Reconstruye la lista solo cuando cambia la biblioteca/carpeta.
+        v33.3: al cambiar de canción NO se destruye/recrea toda la lista,
+        porque eso provocaba el parpadeo visual.
+        """
         for child in self.track_list.winfo_children():
             child.destroy()
+
+        self.track_buttons = {}
+
         if not self.library_files:
             self.set_track_title("Descarga una canción o elige una de la carpeta.")
             self.list_button.configure(state="disabled")
             self.prev_button.configure(state="disabled")
             self.next_button.configure(state="disabled")
-            self.play_pause_button.configure(state="disabled", text="▶", width=42, height=42)
+            self.play_pause_button.configure(state="disabled", text=PLAY_ICON)
             if self.list_open:
                 self.track_list_container.pack_forget()
                 self.list_open = False
             return
+
         nav_state = "normal" if len(self.library_files) > 1 else "disabled"
         self.prev_button.configure(state=nav_state)
         self.next_button.configure(state=nav_state)
         self.list_button.configure(state="normal")
-        self.play_pause_button.configure(state="normal" if self.is_loaded else "disabled", width=42, height=42)
+        self.play_pause_button.configure(state="normal" if self.is_loaded else "disabled")
+
         current_name = os.path.basename(self.original_file) if self.original_file else os.path.basename(self.library_files[-1])
         self.set_track_title(current_name)
+
         for path in self.library_files:
-            is_current = self.original_file and os.path.abspath(path) == os.path.abspath(self.original_file)
             name = os.path.basename(path)
-            text = f"▶ {name}" if is_current else name
             btn = ctk.CTkButton(
                 self.track_list,
-                text=text,
+                text=name,
                 anchor="w",
                 command=lambda p=path: self.select_track_from_list(p),
                 height=34,
-                fg_color=COLORS["accent_soft"] if is_current else "transparent",
+                fg_color="transparent",
                 hover_color=COLORS["card_hover"],
                 text_color=COLORS["text"],
                 corner_radius=10,
                 border_width=0
             )
             btn.pack(fill="x", padx=6, pady=2)
+            self.track_buttons[os.path.abspath(path)] = btn
+
+        self.update_current_track_highlight()
+
+    def update_current_track_highlight(self):
+        """
+        Actualiza solo el resaltado de la canción actual sin recrear widgets.
+        Esto evita el parpadeo de la lista/reproductor al cambiar pista.
+        """
+        if not self.library_files:
+            return
+
+        current_abs = os.path.abspath(self.original_file) if self.original_file else None
+
+        for path in self.library_files:
+            path_abs = os.path.abspath(path)
+            btn = self.track_buttons.get(path_abs)
+            if not btn:
+                continue
+
+            name = os.path.basename(path)
+            is_current = current_abs and path_abs == current_abs
+            btn.configure(
+                text=f"▶ {name}" if is_current else name,
+                fg_color=COLORS["accent_soft"] if is_current else "transparent",
+                text_color=COLORS["text_strong"] if is_current else COLORS["text"],
+            )
 
     def select_track_from_list(self, path: str):
         autoplay = self.is_playing
@@ -479,7 +521,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             autoplay = self.is_playing
         self.prepare(self.library_files[new_index], autoplay=autoplay)
 
-    def stop_and_reset_for_new_load(self):
+    def stop_and_reset_for_new_load(self, title: str | None = None):
         try:
             pygame.mixer.music.stop()
             try:
@@ -495,31 +537,103 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.start_time = 0.0
         self.start_offset = 0.0
         self.duration = 0.0
-        self.after(0, self._show_loading_ui)
+        self.after(0, lambda: self._show_loading_ui(title))
 
-    def _show_loading_ui(self):
-        self.set_track_title("Preparando nueva canción para el reproductor...")
-        self.play_pause_button.configure(state="disabled", text="▶", width=42, height=42)
+    def _show_loading_ui(self, title: str | None = None):
+        if title:
+            self.set_track_title(f"Cargando: {title}")
+        else:
+            self.set_track_title("Preparando nueva canción para el reproductor...")
+        self.play_pause_button.configure(state="disabled", text=PLAY_ICON)
         self.current_time_label.configure(text="0:00")
         self.total_time_label.configure(text="0:00")
         self.draw_seek_bar(0)
 
     def prepare(self, file_path: str, autoplay: bool = False):
+        """
+        v33.2:
+        - Debounce para evitar cargar 5 canciones si el usuario pulsa siguiente rápido.
+        - Worker en segundo plano para conversión/cache.
+        - Cache de preview WAV por archivo para no convertir siempre.
+        - La UI no se bloquea con FFmpeg ni con cálculo de duración.
+        """
         token = uuid.uuid4().hex
         self.load_token = token
+
+        # Marcamos la pista visualmente al instante, pero sin refrescar toda la carpeta.
+        self.original_file = file_path
+        self.update_current_track_highlight()
+        self.stop_and_reset_for_new_load(os.path.basename(file_path))
+        self.log(f"Preparando reproductor: {os.path.basename(file_path)}")
+
+        if self.prepare_after_id:
+            try:
+                self.after_cancel(self.prepare_after_id)
+            except Exception:
+                pass
+            self.prepare_after_id = None
+
+        def start_worker():
+            thread = threading.Thread(
+                target=self._prepare_worker,
+                args=(file_path, autoplay, token),
+                daemon=True
+            )
+            thread.start()
+
+        # Un pequeño debounce hace que siguiente/siguiente/siguiente no arranque
+        # varias conversiones intermedias.
+        self.prepare_after_id = self.after(120, start_worker)
+
+    def _prepare_worker(self, file_path: str, autoplay: bool, token: str):
         try:
             load_start = time.perf_counter()
-            self.log("Preparando reproductor integrado...")
             log_to_file(f"[PLAYER] prepare requested file={file_path} autoplay={autoplay}")
-            preview_wav = os.path.join(PLAYER_TEMP_FOLDER, f"preview_{token}.wav")
-            command = [get_ffmpeg_executable(), "-hide_banner", "-nostdin", "-y", "-i", file_path, "-vn", "-ac", "2", "-ar", "44100", preview_wav]
-            result = run_subprocess_hidden(command)
-            if result.returncode != 0 or not os.path.exists(preview_wav):
-                self.log("No se pudo convertir el archivo para el reproductor.")
-                return
+
+            preview_wav, generated = ensure_preview_wav(file_path)
+            if generated:
+                trim_preview_cache()
             if self.load_token != token:
-                self.log("Carga de reproductor cancelada porque llegó una canción nueva.")
+                log_to_file("[PLAYER] worker ignored: token changed after preview")
                 return
+
+            duration_start = time.perf_counter()
+            duration = get_audio_duration_fast(preview_wav)
+            log_to_file(
+                f"[PLAYER] duration calculated in {time.perf_counter() - duration_start:.2f}s "
+                f"duration={duration} generated={generated}"
+            )
+
+            self.after(
+                0,
+                lambda: self._apply_prepared_track(
+                    file_path=file_path,
+                    preview_wav=preview_wav,
+                    duration=duration,
+                    autoplay=autoplay,
+                    token=token,
+                    load_start=load_start,
+                )
+            )
+
+        except Exception as e:
+            log_exception("[PLAYER] Error preparando reproductor", e)
+            self.after(0, lambda: self.log(f"Error preparando reproductor: {e}"))
+
+    def _apply_prepared_track(
+        self,
+        file_path: str,
+        preview_wav: str,
+        duration: float,
+        autoplay: bool,
+        token: str,
+        load_start: float,
+    ):
+        if self.load_token != token:
+            log_to_file("[PLAYER] apply ignored: token changed")
+            return
+
+        try:
             try:
                 pygame.mixer.music.stop()
                 try:
@@ -528,56 +642,52 @@ class IntegratedPlayer(ctk.CTkFrame):
                     pass
             except Exception:
                 pass
-            if self.preview_file and os.path.exists(self.preview_file):
-                self.previous_preview_files.append(self.preview_file)
+
             self.original_file = file_path
             self.preview_file = preview_wav
-            duration_start = time.perf_counter()
-            self.duration = self.get_audio_duration(preview_wav)
-            log_to_file(f"[PLAYER] duration calculated in {time.perf_counter() - duration_start:.2f}s duration={self.duration}")
+            self.duration = duration
+
             mixer_start = time.perf_counter()
             pygame.mixer.music.load(preview_wav)
             log_to_file(f"[PLAYER] pygame load in {time.perf_counter() - mixer_start:.2f}s")
+
             pygame.mixer.music.set_volume(float(self.volume_var.get()) / 100.0)
+
             self.is_loaded = True
             self.is_playing = False
             self.is_paused = False
             self.position = 0.0
             self.start_time = 0.0
             self.start_offset = 0.0
-            self.refresh_library(selected_file=file_path)
-            self.after(0, self.update_loaded_ui)
-            self.after(500, self.cleanup_old_previews)
-            self.after(0, lambda: self.on_track_changed(file_path))
+
+            self.update_loaded_ui()
+            self.on_track_changed(file_path)
+
             if autoplay:
-                self.after(120, lambda: self.play_from_position(0.0))
+                self.after(60, lambda: self.play_from_position(0.0))
+
             elapsed = time.perf_counter() - load_start
             self.log(f"Reproductor preparado correctamente con: {os.path.basename(file_path)} ({elapsed:.2f}s)")
             log_to_file(f"[PLAYER] prepare finished elapsed={elapsed:.2f}s file={file_path}")
+
         except Exception as e:
-            log_exception("[PLAYER] Error preparando reproductor", e)
+            log_exception("[PLAYER] Error aplicando pista preparada", e)
             self.log(f"Error preparando reproductor: {e}")
 
     def cleanup_old_previews(self):
-        keep = []
-        for path in self.previous_preview_files:
-            if not path or path == self.preview_file:
-                continue
-            try:
-                if os.path.exists(path):
-                    os.remove(path)
-            except Exception:
-                keep.append(path)
-        self.previous_preview_files = keep[-5:]
+        # v33.2: los previews ahora van cacheados en AppData.
+        # No los borramos al cambiar de canción porque precisamente la cache
+        # evita reconvertir y acelera el reproductor.
+        self.previous_preview_files = []
 
     def update_loaded_ui(self):
         filename = os.path.basename(self.original_file)
         self.set_track_title(filename)
-        self.play_pause_button.configure(state="normal", text="▶", width=42, height=42)
+        self.play_pause_button.configure(state="normal", text=PLAY_ICON)
         self.current_time_label.configure(text="0:00")
         self.total_time_label.configure(text=format_time(self.duration))
         self.draw_seek_bar(0)
-        self.update_library_ui()
+        self.update_current_track_highlight()
 
     def toggle_play_pause(self):
         if not self.is_loaded:
@@ -592,7 +702,7 @@ class IntegratedPlayer(ctk.CTkFrame):
                 self.is_playing = True
                 self.start_time = time.time()
                 self.start_offset = self.position
-                self.play_pause_button.configure(text="II", width=42, height=42)
+                self.play_pause_button.configure(text=PAUSE_ICON)
                 self.update_player_loop()
                 return
             self.play_from_position(self.position)
@@ -627,7 +737,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.is_playing = True
             self.is_paused = False
 
-            self.play_pause_button.configure(text="II", width=42, height=42)
+            self.play_pause_button.configure(text=PAUSE_ICON)
             self.update_player_loop()
 
         except Exception as e:
@@ -641,7 +751,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             pygame.mixer.music.pause()
             self.is_playing = False
             self.is_paused = True
-            self.play_pause_button.configure(text="▶", width=42, height=42)
+            self.play_pause_button.configure(text=PLAY_ICON)
         except Exception as e:
             self.log(f"Error pausando audio: {e}")
 
@@ -668,7 +778,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.is_playing = False
             self.is_paused = False
             self.position = 0.0
-            self.play_pause_button.configure(text="▶", width=42, height=42)
+            self.play_pause_button.configure(text=PLAY_ICON)
             self.draw_seek_bar(0)
             self.current_time_label.configure(text="0:00")
             return
@@ -833,7 +943,4 @@ class IntegratedPlayer(ctk.CTkFrame):
 
     @staticmethod
     def get_audio_duration(audio_path: str) -> float:
-        try:
-            return float(librosa.get_duration(path=audio_path))
-        except Exception:
-            return 0.0
+        return get_audio_duration_fast(audio_path)

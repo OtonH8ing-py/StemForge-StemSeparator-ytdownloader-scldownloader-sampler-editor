@@ -498,3 +498,156 @@ Cambios:
 - Registro del editor de pista: preparación de preview y exportación.
 - FFmpeg/ffprobe/subprocesos se lanzan sin ventanas CMD en Windows.
 - FFmpeg se ejecuta con `-hide_banner` y `-nostdin` para reducir ruido y bloqueos.
+
+
+## v33.2 - Reproductor y editor más fluidos
+
+Cambios principales:
+- El reproductor ya no convierte siempre la canción desde cero: ahora usa caché de previews WAV en AppData.
+- Cambio de canción con debounce: si pulsas siguiente varias veces rápido, se evita arrancar cargas intermedias.
+- La preparación del reproductor pasa a segundo plano para que la interfaz no se quede congelada.
+- La duración del preview WAV se calcula con `wave`, mucho más rápido que `librosa.get_duration`.
+- El editor también reutiliza la misma caché de preview WAV.
+- El editor prepara el audio y el waveform en segundo plano.
+- Caché de waveform para que abrir una canción ya usada sea mucho más rápido.
+- Caché de análisis musical BPM/tonalidad/Camelot.
+- Timeout visual del análisis: si tarda demasiado, el reproductor sigue y la UI no queda esperando.
+- Botones play/pause del reproductor y editor más estables visualmente, sin cambiar width/height en cada estado.
+
+
+## v33.3 - Exportación y parpadeo visual
+
+Cambios:
+- Corregido bloqueo al exportar recortes en el editor.
+- Restaurada llamada interna a `run_subprocess_hidden` para exportar con FFmpeg sin CMD.
+- Corregido bug de callback que podía dejar el botón en "Exportando..." si había una excepción.
+- Añadido log detallado del resultado de exportación.
+- Reducido el parpadeo al cambiar canción:
+  - la lista ya no se destruye/recrea en cada cambio de pista;
+  - solo se actualiza el resaltado de la canción actual.
+- Mejor sensación visual al usar siguiente/anterior o seleccionar canciones desde la lista.
+
+
+## v33.4 - Analizador seguro y control de carga
+
+Cambios:
+- El análisis musical se ejecuta en un proceso separado con timeout real de 18 segundos.
+- Si `librosa/scipy` se queda colgado en un portátil, se mata el proceso de análisis y la app sigue viva.
+- El análisis automático tiene debounce de 1.5 segundos para no analizar cada cambio rápido.
+- Solo se permite un análisis activo a la vez.
+- Si una canción ya tiene análisis en caché, se recupera al instante.
+- El editor evita lanzar varias cargas simultáneas si se pulsa varias veces.
+- La caché de previews se limita automáticamente a unos 3 GB borrando previews antiguos.
+
+
+## v33.5 - Análisis manual, editor selector y UI más estable
+
+Cambios:
+- Corregido el fallo del analizador en portable/PyInstaller: el worker recibía `--analyze-audio-worker` como si fuera un archivo.
+- El análisis musical deja de lanzarse automáticamente al cambiar canción.
+- Añadido botón `Analizar` / `Reanalizar` para lanzar BPM, tonalidad y Camelot cuando el usuario quiera.
+- Si la canción ya tiene análisis en caché, se muestra al instante.
+- Se reduce carga de CPU al cambiar canciones rápido.
+- Editor: selector desplegable de pistas en la parte superior.
+- Editor: título y textos informativos más centrados.
+- Editor: evita cargas duplicadas y conserva la mejora de caché/waveform.
+- Botones play/pause usan icono estable de pausa para reducir cambios visuales.
+
+
+## v33.5.1 - Fix arranque editor
+
+- Corregido `AttributeError: TrackEditor object has no attribute track_selector_var`.
+- El selector de pistas del editor ahora se inicializa antes de construir la interfaz.
+
+
+## v33.6 - Arreglo real del análisis y layout del editor
+
+Cambios:
+- El análisis manual ahora analiza el WAV cacheado, no directamente el m4a/webm original.
+- Esto evita fallos de `soundfile/audioread` en PyInstaller y hace más robusta la tonalidad.
+- El botón Analizar queda junto al texto BPM/Tonalidad/Camelot a la izquierda, no pegado al botón Ocultar.
+- Editor: el desplegable de pistas pasa al centro, sustituyendo al título de canción.
+- Editor: el desplegable muestra la canción cargada y permite elegir cualquier pista de la biblioteca.
+- Editor: se conserva el botón `Usar canción actual` a la derecha.
+- Textos informativos del editor más centrados y ordenados.
+
+
+## v33.7 - Fix análisis manual y desplegable del editor
+
+Cambios:
+- El botón Analizar resuelve la canción desde el reproductor y, si hace falta, desde el editor.
+- En `python app.py`, el análisis vuelve a ejecutarse directo en un hilo usando el WAV cacheado.
+- En portable/instalador, el análisis sigue usando proceso separado con timeout.
+- El desplegable del editor recibe ahora la biblioteca real del reproductor.
+- Si la biblioteca no está disponible todavía, el editor escanea la carpeta de trabajo como fallback.
+- El desplegable del editor se actualiza al cargar pista y debería mostrar todas las canciones de la carpeta.
+
+
+## v33.8 - Análisis automático con caché
+
+Cambios:
+- Quitado el botón visible `Analizar`.
+- El análisis vuelve a ser automático al cargar/descargar/cambiar canción.
+- Primero busca caché; si existe, muestra BPM/tonalidad/Camelot al instante.
+- Si no existe, analiza en segundo plano el WAV cacheado y guarda el resultado.
+- Cola segura: si cambias de canción rápido, solo se analiza la última.
+- En desarrollo (`python app.py`) el análisis corre directo en un hilo.
+- En portable/instalador el análisis corre en proceso separado con timeout.
+
+
+## v33.9 - Reconstrucción del flujo del analizador
+
+Cambios:
+- El analizador vuelve a ser automático y sin botón visible.
+- El análisis arranca cuando el reproductor termina de preparar realmente la canción.
+- Se elimina el debounce con `after`, que en v33.8 dejaba análisis programados sin llegar a arrancar.
+- Flujo profesional:
+  1. Reproductor prepara canción.
+  2. Se comprueba caché.
+  3. Si no hay caché, se analiza en segundo plano.
+  4. Se guarda BPM/tonalidad/Camelot en caché.
+  5. En futuros cambios de pista se pinta desde caché.
+- En desarrollo (`python app.py`) analiza directo en un hilo.
+- En portable/instalador analiza en proceso separado con timeout.
+
+
+## v33.9.1 - Fix arranque análisis
+
+- Corregido `AttributeError: analyze_current_track_manual`.
+- El análisis automático de v33.9 se mantiene.
+- Se añade método de compatibilidad para el botón interno oculto del panel de análisis.
+
+
+## v33.9.2 - Fix import del analizador
+
+- Corregido `NameError: name 'os' is not defined` en `main_window.py`.
+- Ese error impedía que `prepare_analysis_for_track()` comprobara la ruta del archivo.
+- Al romperse esa llamada, el reproductor quedaba en error y el análisis nunca arrancaba.
+
+
+## v33.10 - Performance polish
+
+Cambios:
+- Botones play/pause del reproductor y editor con iconos estables `▶` / `⏸`.
+- Se eliminan reconfiguraciones de tamaño durante cambios de estado para evitar saltos/parpadeos.
+- Análisis musical optimizado con `analysis_audio`:
+  - WAV ligero independiente del preview de reproducción.
+  - mono, 22050 Hz, tramo limitado.
+  - reduce el coste frente a analizar canciones completas.
+- El analizador sigue guardando resultados en caché por canción original.
+- Selector del editor optimizado:
+  - evita refrescos repetidos si no cambia la biblioteca.
+  - reduce spam de logs y tirones visuales.
+
+
+## v33.11 - Analyzer/player pipeline fix
+
+Cambios:
+- El análisis musical en portable ya no lanza otro `.exe` por cada canción.
+- Ahora analiza en un hilo interno de la app usando `analysis_audio` ligero.
+- Evita el arranque frío repetido de PyInstaller + librosa/scipy/numpy.
+- `analysis_audio` ahora valida duración/tamaño antes de usar caché.
+- Para recortes cortos, analiza desde 0s en vez de desde 20s.
+- Si un WAV de análisis queda vacío/corrupto, se borra y se regenera.
+- Mantiene caché de resultados por canción original.
+- Mantiene las mejoras visuales de botones y selector de v33.10.

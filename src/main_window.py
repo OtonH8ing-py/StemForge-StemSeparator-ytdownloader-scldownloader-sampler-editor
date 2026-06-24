@@ -1,4 +1,8 @@
+import os
 import threading
+import json
+import subprocess
+import sys
 import pygame
 
 import customtkinter as ctk
@@ -26,7 +30,8 @@ from .components.section_card import SectionCard
 from .components.circular_progress import CircularProgress, TinySpinner
 from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
-from .app_logger import get_log_file, log_to_file, log_exception
+from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
+from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 
 
@@ -50,6 +55,11 @@ class DownloaderApp(ctk.CTk):
         self.last_downloaded_file = None
         self.current_player_file = None
         self.analysis_job_id = 0
+        self.analysis_timeout_after_id = None
+        self.analysis_running = False
+        self.analysis_pending_file = None
+        self.analysis_debounce_after_id = None
+        self.analysis_pending_queue_file = None
 
         self._build_ui()
 
@@ -58,8 +68,9 @@ class DownloaderApp(ctk.CTk):
         self.log(f"FFmpeg usado: {get_ffmpeg_executable()}")
         self.log(f"FFmpeg interno existe: {BUNDLED_FFMPEG_EXE} -> {__import__('os').path.exists(BUNDLED_FFMPEG_EXE)}")
         self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
+        self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
-        self.log("El análisis musical está siempre activo y sigue la canción actual del reproductor.")
+        self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
 
     def _build_ui(self):
@@ -377,7 +388,7 @@ class DownloaderApp(ctk.CTk):
             self.main_frame,
             title="Análisis musical",
             icon="🎼",
-            subtitle="Siempre activo: sigue la canción actual del reproductor.",
+            subtitle="Automático: analiza canciones nuevas y guarda BPM/tonalidad en caché.",
             start_expanded=True
         )
         self.analysis_frame.pack(fill="x", padx=8, pady=(0, 12))
@@ -388,17 +399,32 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_result_label = ctk.CTkLabel(
             self.analysis_header_row,
-            text="BPM: —   |   Tonalidad: —   |   Camelot: —",
+            text="BPM: —   |   Tonalidad: Sin analizar   |   Camelot: —",
             font=("Arial", 18, "bold"),
             text_color=COLORS["text"],
         )
-        self.analysis_result_label.pack(side="left")
+        self.analysis_result_label.pack(side="left", padx=(0, 12))
 
         self.analysis_spinner = TinySpinner(self.analysis_header_row, size=28, stroke=4)
 
+        # v33.8: el análisis vuelve a ser automático, pero con caché y cola segura.
+        # Mantenemos el botón creado internamente sin mostrarlo para no romper callbacks antiguos.
+        self.analysis_button = ctk.CTkButton(
+            self.analysis_header_row,
+            text="Analizar",
+            command=self.analyze_current_track_manual,
+            width=110,
+            height=34,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["bg"],
+            corner_radius=14,
+            font=FONTS["button"],
+        )
+
         self.analysis_note_label = ctk.CTkLabel(
             body,
-            text="El análisis se actualiza automáticamente cuando cambias de canción.",
+            text="Automático: analiza en segundo plano con audio ligero y guarda caché.",
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -412,7 +438,8 @@ class DownloaderApp(ctk.CTk):
             restore_main_player=self.restore_player_after_editor,
             log_callback=self.log,
             on_export=self.on_editor_export,
-            get_default_export_folder=lambda: self.output_folder
+            get_default_export_folder=lambda: self.output_folder,
+            get_library_files=lambda: list(self.player.library_files) if hasattr(self, 'player') else []
         )
         self.track_editor.pack(fill="x", padx=8, pady=(0, 12))
 
@@ -709,16 +736,90 @@ class DownloaderApp(ctk.CTk):
     # ------------------------------------------------------------
 
     def on_player_track_changed(self, file_path: str):
+        """
+        Punto único de entrada del análisis.
+        Lo llama el reproductor cuando una canción queda realmente preparada.
+        """
         self.current_player_file = file_path
+        self.prepare_analysis_for_track(file_path)
+
+    def prepare_analysis_for_track(self, file_path: str):
+        """
+        v33.9: análisis automático real.
+        - Primero intenta leer caché.
+        - Si no hay caché, arranca inmediatamente un worker en segundo plano.
+        - Si ya hay análisis corriendo, deja SOLO la última canción en cola.
+        """
+        if not file_path or not os.path.exists(file_path):
+            self.set_analysis_result("—", "Sin canción", "—")
+            return
+
+        cached = get_cached_analysis(file_path)
+        if cached:
+            bpm, key_name, camelot = cached
+            self.analysis_spinner.stop()
+            self.set_analysis_result(bpm, key_name, camelot)
+            self.log(f"Análisis recuperado de caché: BPM {bpm} | {key_name} | Camelot {camelot}")
+            log_to_file(f"[ANALYZER] cache hit file={file_path} bpm={bpm} key={key_name} camelot={camelot}")
+            return
+
+        self.set_analysis_result("Analizando...", "Analizando...", "—")
+        log_to_file(f"[ANALYZER] no cache, auto analysis requested file={file_path}")
+
+        if self.analysis_running:
+            self.analysis_pending_queue_file = file_path
+            self.log("Análisis en cola: se analizará la última canción seleccionada.")
+            log_to_file(f"[ANALYZER] queued because running file={file_path}")
+            return
+
         self.start_analysis_for_current_track(file_path)
 
-    def start_analysis_for_current_track(self, file_path: str):
+    def analyze_current_track_manual(self):
+        """
+        Método de compatibilidad.
+
+        En v33.9 el análisis vuelve a ser automático y el botón visible desaparece,
+        pero la UI interna aún crea un botón oculto que necesita este callback.
+        Si algún flujo lo llama, analiza la canción actual.
+        """
+        file_path = self.current_player_file
+
+        if (not file_path or not os.path.exists(file_path)) and hasattr(self, "player"):
+            file_path = getattr(self.player, "original_file", None)
+
+        if (not file_path or not os.path.exists(file_path)) and hasattr(self, "track_editor"):
+            file_path = getattr(self.track_editor, "original_file", None)
+
+        if not file_path or not os.path.exists(file_path):
+            self.log("No hay canción cargada para analizar.")
+            self.set_analysis_result("—", "Sin canción", "—")
+            return
+
+        self.current_player_file = file_path
+        self.prepare_analysis_for_track(file_path)
+
+    def start_analysis_for_current_track(self, file_path: str, force: bool = True):
+        if not file_path or not os.path.exists(file_path):
+            self.set_analysis_result("—", "Sin canción", "—")
+            return
+
+        # Segunda comprobación por si otro hilo acaba de guardarlo en caché.
+        cached = get_cached_analysis(file_path)
+        if cached:
+            bpm, key_name, camelot = cached
+            self.analysis_spinner.stop()
+            self.set_analysis_result(bpm, key_name, camelot)
+            log_to_file(f"[ANALYZER] cache hit before worker file={file_path}")
+            return
+
         self.analysis_job_id += 1
         job_id = self.analysis_job_id
+        self.analysis_running = True
+        self.analysis_pending_queue_file = None
 
         self.set_analysis_result("Analizando...", "Analizando...", "—")
         self.analysis_spinner.start()
-        self.log(f"Analizando canción actual del reproductor: {file_path}")
+        self.log(f"Analizando canción automáticamente: {file_path}")
         log_to_file(f"[ANALYZER] job={job_id} start file={file_path}")
 
         thread = threading.Thread(
@@ -728,39 +829,94 @@ class DownloaderApp(ctk.CTk):
         )
         thread.start()
 
+    def _analysis_command(self, file_path: str):
+        if getattr(sys, "frozen", False):
+            return [sys.executable, "--analyze-audio-worker", file_path]
+        return [sys.executable, "-m", "src.safe_analyzer_worker", file_path]
+
+    def _finish_analysis_worker(self):
+        self.analysis_running = False
+
+        queued = self.analysis_pending_queue_file
+        self.analysis_pending_queue_file = None
+
+        if queued and os.path.exists(queued) and self.current_player_file == queued:
+            self.log("Lanzando análisis pendiente de la última canción.")
+            self.after(100, lambda p=queued: self.prepare_analysis_for_track(p))
+
+    def analyze_audio_file_safely(self, original_file_path: str):
+        """
+        v33.11:
+        Analiza dentro de un hilo interno usando un WAV ligero cacheado.
+
+        Motivo:
+        En portable, lanzar otro DescargadorLocal.exe solo para analizar obligaba a
+        PyInstaller a arrancar de nuevo e importar librosa/scipy/numpy, provocando
+        timeouts falsos en el primer análisis.
+        """
+        analysis_wav, generated = ensure_analysis_wav(original_file_path)
+        duration = 0.0
+        try:
+            from .app_cache import get_audio_duration_fast
+            duration = get_audio_duration_fast(analysis_wav)
+        except Exception:
+            pass
+
+        log_to_file(
+            f"[ANALYZER] internal thread using analysis_wav={analysis_wav} "
+            f"generated={generated} duration={duration:.2f}s"
+        )
+
+        bpm, key_name, camelot = self.analyzer.analyze_audio(analysis_wav)
+        return bpm, key_name, camelot
+
     def analysis_thread(self, file_path: str, job_id: int):
         try:
             import time
             analysis_start = time.perf_counter()
-            bpm, key_name, camelot = self.analyzer.analyze_audio(file_path)
-            log_to_file(f"[ANALYZER] job={job_id} finished elapsed={time.perf_counter() - analysis_start:.2f}s bpm={bpm} key={key_name} camelot={camelot}")
 
-            def update_if_current():
-                if job_id != self.analysis_job_id:
-                    return
-                if not self.current_player_file:
-                    return
-                if self.current_player_file != file_path:
-                    return
+            bpm, key_name, camelot = self.analyze_audio_file_safely(file_path)
 
-                self.analysis_spinner.stop()
-                self.log(f"BPM estimado: {bpm}")
-                self.log(f"Tonalidad estimada: {key_name}")
-                self.log(f"Camelot: {camelot}")
-                self.set_analysis_result(bpm, key_name, camelot)
+            elapsed = time.perf_counter() - analysis_start
+            set_cached_analysis(file_path, bpm, key_name, camelot)
+            log_to_file(
+                f"[ANALYZER] job={job_id} finished elapsed={elapsed:.2f}s "
+                f"bpm={bpm} key={key_name} camelot={camelot} cached_original={file_path}"
+            )
 
-            self.after(0, update_if_current)
+            self.after(0, lambda: self.update_analysis_result(bpm, key_name, camelot, job_id, file_path))
 
+        except subprocess.TimeoutExpired:
+            log_to_file(f"[ANALYZER] job={job_id} timeout killed after 30s file={file_path}")
+            self.after(0, lambda: self.analysis_failed("Análisis cancelado por tardar demasiado.", job_id))
         except Exception as e:
-            def show_error():
-                if job_id != self.analysis_job_id:
-                    return
-                self.analysis_spinner.stop()
-                log_exception("[ANALYZER] No se pudo analizar BPM/tonalidad", e)
-                self.log(f"No se pudo analizar BPM/tonalidad: {e}")
-                self.set_analysis_result("Error", "Error", "—")
+            log_exception("[ANALYZER] No se pudo analizar BPM/tonalidad", e)
+            msg = str(e)
+            self.after(0, lambda m=msg: self.analysis_failed(m, job_id))
+        finally:
+            self.after(0, self._finish_analysis_worker)
 
-            self.after(0, show_error)
+    def update_analysis_result(self, bpm, key_name, camelot, job_id: int, file_path: str):
+        if job_id != self.analysis_job_id:
+            return
+
+        # Si el usuario ya está en otra pista, no pintamos esta; queda guardada en caché.
+        if self.current_player_file != file_path:
+            log_to_file(f"[ANALYZER] result cached but not displayed because track changed file={file_path}")
+            return
+
+        self.analysis_spinner.stop()
+        self.log(f"BPM estimado: {bpm}")
+        self.log(f"Tonalidad estimada: {key_name}")
+        self.log(f"Camelot: {camelot}")
+        self.set_analysis_result(bpm, key_name, camelot)
+
+    def analysis_failed(self, message: str, job_id: int):
+        if job_id != self.analysis_job_id:
+            return
+        self.analysis_spinner.stop()
+        self.set_analysis_result("No disponible", "No disponible", "—")
+        self.log(f"No se pudo analizar BPM/tonalidad: {message}")
 
     # ------------------------------------------------------------
     # ERRORS

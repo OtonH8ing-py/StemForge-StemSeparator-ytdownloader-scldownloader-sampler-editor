@@ -2,7 +2,6 @@ import os
 import time
 import uuid
 import threading
-import subprocess
 
 import customtkinter as ctk
 import tkinter as tk
@@ -13,10 +12,14 @@ import numpy as np
 
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
-from ..app_logger import run_subprocess_hidden, log_to_file, log_exception
+from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
+from ..app_cache import ensure_preview_wav, get_audio_duration_fast, load_waveform_cache, save_waveform_cache
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 
+
+PLAY_ICON = "▶"
+PAUSE_ICON = "⏸"
 
 class TrackEditor(SectionCard):
     """
@@ -39,6 +42,7 @@ class TrackEditor(SectionCard):
         log_callback,
         on_export=None,
         get_default_export_folder=None,
+        get_library_files=None,
     ):
         super().__init__(
             parent,
@@ -56,7 +60,11 @@ class TrackEditor(SectionCard):
         self.log_callback = log_callback or (lambda text: None)
         self.on_export = on_export or (lambda path: None)
         self.get_default_export_folder = get_default_export_folder or (lambda: None)
+        self.get_library_files = get_library_files or (lambda: [])
         self.export_folder = None
+        self.load_token = None
+        self.is_loading = False
+        self.loading_file = None
 
         self.export_formats = [
             "FLAC sin pérdida",
@@ -103,6 +111,10 @@ class TrackEditor(SectionCard):
         self.wave_top = 28
         self.wave_bottom = 124
 
+        self.track_selector_var = tk.StringVar(value="Elegir pista del editor")
+        self.selector_name_to_path = {}
+        self._last_selector_signature = None
+        self._selector_refresh_after_id = None
         self._build_editor_ui()
 
     def log(self, text: str):
@@ -126,14 +138,38 @@ class TrackEditor(SectionCard):
 
         self.top_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.top_row.pack(fill="x", padx=14, pady=(12, 6))
+        self.top_row.grid_columnconfigure(0, weight=1)
+        self.top_row.grid_columnconfigure(1, weight=2)
+        self.top_row.grid_columnconfigure(2, weight=1)
 
+        # Espacio izquierdo para equilibrar visualmente el botón derecho.
+        self.top_left_spacer = ctk.CTkFrame(self.top_row, fg_color="transparent", width=150, height=34)
+        self.top_left_spacer.grid(row=0, column=0, sticky="w")
+
+        self.track_selector_menu = ctk.CTkOptionMenu(
+            self.top_row,
+            values=["Sin pista cargada"],
+            variable=self.track_selector_var,
+            command=self.on_track_selector_change,
+            width=430,
+            height=34,
+            fg_color=COLORS["card_2"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            dropdown_fg_color=COLORS["card_2"],
+            dropdown_hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            font=FONTS["body"],
+        )
+        self.track_selector_menu.grid(row=0, column=1, sticky="ew", padx=10)
+
+        # Se mantiene para compatibilidad interna, pero el título visible es el desplegable central.
         self.file_label = ctk.CTkLabel(
             self.top_row,
-            text="Abre esta herramienta para cargar la canción actual del reproductor.",
+            text="",
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
-        self.file_label.pack(side="left", fill="x", expand=True)
 
         self.reload_button = ctk.CTkButton(
             self.top_row,
@@ -147,7 +183,9 @@ class TrackEditor(SectionCard):
             corner_radius=12,
             font=FONTS["body"],
         )
-        self.reload_button.pack(side="right")
+        self.reload_button.grid(row=0, column=2, sticky="e")
+
+        self.refresh_track_selector()
 
         self.canvas = tk.Canvas(
             self.editor_box,
@@ -199,7 +237,7 @@ class TrackEditor(SectionCard):
 
         self.play_button = ctk.CTkButton(
             self.transport_row,
-            text="▶",
+            text=PLAY_ICON,
             command=self.toggle_play_selection,
             width=50,
             height=50,
@@ -208,7 +246,7 @@ class TrackEditor(SectionCard):
             hover_color="#DCE3EB",
             text_color=COLORS["bg"],
             corner_radius=25,
-            font=("Arial", 16, "bold"),
+            font=("Segoe UI Symbol", 18, "bold"),
         )
         self.play_button.grid(row=0, column=1, padx=6)
 
@@ -268,8 +306,10 @@ class TrackEditor(SectionCard):
             text="Mueve IN/OUT para elegir el recorte. Click en la forma de onda para mover el cabezal.",
             font=FONTS["small"],
             text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
         )
-        self.status_label.pack(side="left", padx=16, fill="x", expand=True)
+        self.status_label.pack(side="left", padx=16, fill="x", expand=True, anchor="center")
 
         self.export_button = ctk.CTkButton(
             self.actions_row,
@@ -294,8 +334,10 @@ class TrackEditor(SectionCard):
             text="Destino del recorte: carpeta de trabajo actual",
             font=FONTS["small"],
             text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
         )
-        self.export_folder_label.pack(side="left", fill="x", expand=True)
+        self.export_folder_label.pack(side="left", fill="x", expand=True, anchor="center")
 
         self.choose_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
@@ -357,11 +399,103 @@ class TrackEditor(SectionCard):
             text="Recomendado: FLAC para mínima pérdida. MP3/M4A comprimen y pierden algo de calidad.",
             font=FONTS["small"],
             text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
         )
         self.export_format_hint.pack(side="left", padx=(14, 0), fill="x", expand=True)
 
         self.update_export_folder_label()
         self.draw_editor_bar()
+
+
+    def selector_display_name(self, path: str) -> str:
+        name = os.path.basename(path)
+        # Mantiene nombres legibles sin romper el ancho del desplegable.
+        return name if len(name) <= 72 else name[:34] + "..." + name[-30:]
+
+    def schedule_refresh_track_selector(self, delay_ms: int = 150):
+        try:
+            if self._selector_refresh_after_id:
+                self.after_cancel(self._selector_refresh_after_id)
+        except Exception:
+            pass
+        self._selector_refresh_after_id = self.after(delay_ms, self.refresh_track_selector)
+
+    def refresh_track_selector(self):
+        try:
+            files = [p for p in self.get_library_files() if p and os.path.exists(p)]
+
+            if not files:
+                folder = None
+                try:
+                    if self.original_file and os.path.exists(self.original_file):
+                        folder = os.path.dirname(self.original_file)
+                except Exception:
+                    folder = None
+
+                if not folder:
+                    try:
+                        folder = self.get_default_export_folder()
+                    except Exception:
+                        folder = None
+
+                if folder and os.path.isdir(folder):
+                    valid_ext = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".webm", ".mp4")
+                    files = [
+                        os.path.join(folder, name)
+                        for name in os.listdir(folder)
+                        if name.lower().endswith(valid_ext)
+                    ]
+                    files.sort(key=lambda p: os.path.basename(p).lower())
+
+            signature = tuple(
+                (os.path.abspath(p), os.path.getmtime(p) if os.path.exists(p) else 0)
+                for p in files
+            )
+            current_abs = os.path.abspath(self.original_file) if self.original_file else ""
+
+            if self._last_selector_signature == (signature, current_abs):
+                return
+
+            names = []
+            seen = set()
+            self.selector_name_to_path = {}
+
+            for path in files:
+                base_display = self.selector_display_name(path)
+                display = base_display
+                counter = 2
+                while display in seen:
+                    display = f"{base_display} ({counter})"
+                    counter += 1
+                seen.add(display)
+                names.append(display)
+                self.selector_name_to_path[display] = path
+
+            if not names:
+                names = ["Sin pistas en la carpeta"]
+                self.track_selector_var.set("Sin pistas en la carpeta")
+            else:
+                current_path = self.original_file
+                current_display = self.selector_display_name(current_path) if current_path else None
+                if current_display and current_display in self.selector_name_to_path:
+                    self.track_selector_var.set(current_display)
+                elif self.track_selector_var.get() not in names:
+                    self.track_selector_var.set(names[0])
+
+            self.track_selector_menu.configure(values=names)
+            self._last_selector_signature = (signature, current_abs)
+            log_to_file(f"[EDITOR] selector refreshed tracks={len(files)}")
+        except Exception as e:
+            self.log(f"No se pudo actualizar selector del editor: {e}")
+
+    def on_track_selector_change(self, selected_name: str):
+        if selected_name in ("Elegir pista del editor", "Sin pistas en la carpeta"):
+            return
+        path = getattr(self, "selector_name_to_path", {}).get(selected_name)
+        if not path:
+            return
+        self.load_file(path, stop_main=False)
 
     # ------------------------------------------------------------
     # Open / close
@@ -392,67 +526,144 @@ class TrackEditor(SectionCard):
         if stop_main:
             self.stop_main_player()
 
+        self.schedule_refresh_track_selector()
+
+        if self.is_loading:
+            try:
+                if self.loading_file and os.path.abspath(self.loading_file) == os.path.abspath(file_path):
+                    self.status_label.configure(text="El editor ya está cargando esta pista...")
+                    self.log(f"Editor ignorado: ya cargando {os.path.basename(file_path)}")
+                    return
+            except Exception:
+                pass
+            self.status_label.configure(text="El editor está terminando de cargar la pista anterior...")
+            self.log("Editor ignorado: carga anterior todavía en curso.")
+            return
+
         # Si el editor era quien tenía el audio cargado/sonando, lo paramos.
         # Si el audio pertenece al reproductor inferior, NO tocamos pygame.
         if self.has_audio_focus:
             self.stop_editor_audio(reset_position=False)
 
+        # Si ya está cargado ese mismo archivo, no recalculamos todo.
+        if (
+            self.is_loaded
+            and self.original_file
+            and os.path.abspath(self.original_file) == os.path.abspath(file_path)
+            and self.preview_file
+            and os.path.exists(self.preview_file)
+        ):
+            self.status_label.configure(text="Editor ya cargado con la canción actual.")
+            self.log(f"Editor reutilizado con: {os.path.basename(file_path)}")
+            return
+
         self.original_file = file_path
+        self.is_loading = True
+        self.loading_file = file_path
         self.file_label.configure(text=os.path.basename(file_path))
-        self.status_label.configure(text="Preparando pista y waveform...")
+        self.track_selector_var.set(self.selector_display_name(file_path))
+        self.status_label.configure(text="Preparando editor en segundo plano...")
+        self.waveform_values = []
+        self.draw_editor_bar()
+        self.disable_controls()
 
+        token = uuid.uuid4().hex
+        self.load_token = token
+
+        thread = threading.Thread(
+            target=self._load_file_worker,
+            args=(file_path, token),
+            daemon=True
+        )
+        thread.start()
+
+    def _load_file_worker(self, file_path: str, token: str):
         try:
-            token = uuid.uuid4().hex
-            preview_wav = os.path.join(PLAYER_TEMP_FOLDER, f"editor_preview_{token}.wav")
-
-            command = [
-                get_ffmpeg_executable(),
-                "-hide_banner",
-                "-nostdin",
-                "-y",
-                "-i",
-                file_path,
-                "-vn",
-                "-ac",
-                "2",
-                "-ar",
-                "44100",
-                preview_wav
-            ]
-
+            start = time.perf_counter()
             log_to_file(f"[EDITOR] preparing preview file={file_path}")
-            result = run_subprocess_hidden(command)
 
-            if result.returncode != 0 or not os.path.exists(preview_wav):
-                self.status_label.configure(text="No se pudo preparar la canción para edición.")
-                self.disable_controls()
+            preview_wav, generated = ensure_preview_wav(file_path)
+            if self.load_token != token:
+                log_to_file("[EDITOR] worker ignored: token changed after preview")
                 return
 
-            self.preview_file = preview_wav
-            self.duration = self.get_duration(preview_wav)
-            self.waveform_values = self.build_waveform(preview_wav)
+            duration = get_audio_duration_fast(preview_wav)
 
-            self.start_time = 0.0
-            self.end_time = self.duration
-            self.position = self.start_time
-            self.play_start_offset = self.start_time
+            waveform_start = time.perf_counter()
+            waveform_values = load_waveform_cache(file_path)
+            if waveform_values is None:
+                waveform_values = self.build_waveform(preview_wav)
+                save_waveform_cache(file_path, waveform_values)
+                log_to_file(f"[EDITOR] waveform generated in {time.perf_counter() - waveform_start:.2f}s")
+            else:
+                log_to_file(f"[EDITOR] waveform cache hit in {time.perf_counter() - waveform_start:.2f}s")
 
-            self.is_loaded = True
-            self.is_playing = False
-            self.is_paused = False
-
-            self.enable_controls()
-            self.update_selection_label()
-            self.draw_editor_bar()
-
-            self.status_label.configure(
-                text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte."
+            self.after(
+                0,
+                lambda: self._apply_loaded_file(
+                    file_path=file_path,
+                    preview_wav=preview_wav,
+                    duration=duration,
+                    waveform_values=waveform_values,
+                    token=token,
+                    elapsed=time.perf_counter() - start,
+                    generated=generated,
+                )
             )
-            self.log(f"Editor cargado con: {os.path.basename(file_path)}")
 
         except Exception as e:
-            self.status_label.configure(text=f"Error cargando editor: {e}")
-            self.disable_controls()
+            msg = str(e)
+            log_exception("[EDITOR] Error cargando editor", e)
+            self.after(0, lambda m=msg, t=token: self._editor_load_failed(m, t))
+
+    def _apply_loaded_file(
+        self,
+        file_path: str,
+        preview_wav: str,
+        duration: float,
+        waveform_values,
+        token: str,
+        elapsed: float,
+        generated: bool,
+    ):
+        if self.load_token != token:
+            log_to_file("[EDITOR] apply ignored: token changed")
+            return
+
+        self.is_loading = False
+        self.loading_file = None
+        self.original_file = file_path
+        self.preview_file = preview_wav
+        self.duration = duration
+        self.waveform_values = waveform_values or []
+
+        self.start_time = 0.0
+        self.end_time = self.duration
+        self.position = self.start_time
+        self.play_start_offset = self.start_time
+
+        self.is_loaded = True
+        self.is_playing = False
+        self.is_paused = False
+
+        self.enable_controls()
+        self.schedule_refresh_track_selector()
+        self.update_selection_label()
+        self.draw_editor_bar()
+
+        self.status_label.configure(
+            text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte."
+        )
+        self.log(f"Editor cargado con: {os.path.basename(file_path)} ({elapsed:.2f}s)")
+        log_to_file(f"[EDITOR] loaded elapsed={elapsed:.2f}s generated_preview={generated} file={file_path}")
+
+    def _editor_load_failed(self, message: str, token: str):
+        if self.load_token != token:
+            return
+        self.is_loading = False
+        self.loading_file = None
+        self.status_label.configure(text=f"Error cargando editor: {message}")
+        self.disable_controls()
 
     def build_waveform(self, audio_path: str):
         try:
@@ -481,7 +692,7 @@ class TrackEditor(SectionCard):
             return []
 
     def enable_controls(self):
-        self.play_button.configure(state="normal", text="▶", width=50, height=50)
+        self.play_button.configure(state="normal", text=PLAY_ICON)
         self.back_button.configure(state="normal")
         self.forward_button.configure(state="normal")
         self.mark_start_button.configure(state="normal")
@@ -493,7 +704,7 @@ class TrackEditor(SectionCard):
             self.stop_editor_audio(reset_position=False, release_focus=True)
 
         self.is_loaded = False
-        self.play_button.configure(state="disabled", text="▶", width=50, height=50)
+        self.play_button.configure(state="disabled", text=PLAY_ICON)
         self.back_button.configure(state="disabled")
         self.forward_button.configure(state="disabled")
         self.mark_start_button.configure(state="disabled")
@@ -795,6 +1006,7 @@ class TrackEditor(SectionCard):
         self.hover_x = x
         self.hover_seconds = selected_time
 
+        self.schedule_refresh_track_selector()
         self.update_selection_label()
         self.draw_editor_bar()
 
@@ -839,7 +1051,7 @@ class TrackEditor(SectionCard):
             self.is_playing = True
             self.is_paused = False
 
-            self.play_button.configure(text="II", width=50, height=50)
+            self.play_button.configure(text=PAUSE_ICON)
             self.update_editor_loop()
 
         except Exception as e:
@@ -856,7 +1068,7 @@ class TrackEditor(SectionCard):
             self.is_playing = False
             self.is_paused = True
 
-            self.play_button.configure(text="▶", width=50, height=50)
+            self.play_button.configure(text=PLAY_ICON)
             self.draw_editor_bar()
 
         except Exception:
@@ -881,7 +1093,7 @@ class TrackEditor(SectionCard):
             self.position = self.start_time
 
         try:
-            self.play_button.configure(text="▶", width=50, height=50)
+            self.play_button.configure(text=PLAY_ICON)
         except Exception:
             pass
 
@@ -903,7 +1115,7 @@ class TrackEditor(SectionCard):
             self.is_playing = False
             self.is_paused = False
             try:
-                self.play_button.configure(text="▶", width=50, height=50)
+                self.play_button.configure(text=PLAY_ICON)
             except Exception:
                 pass
 
@@ -929,7 +1141,7 @@ class TrackEditor(SectionCard):
 
             self.has_audio_focus = False
 
-            self.play_button.configure(text="▶", width=50, height=50)
+            self.play_button.configure(text=PLAY_ICON)
             self.draw_editor_bar()
             return
 
@@ -955,6 +1167,7 @@ class TrackEditor(SectionCard):
 
         self.update_current_position()
         self.start_time = max(0.0, min(self.position, self.end_time - 0.25))
+        self.schedule_refresh_track_selector()
         self.update_selection_label()
         self.draw_editor_bar()
 
@@ -964,6 +1177,7 @@ class TrackEditor(SectionCard):
 
         self.update_current_position()
         self.end_time = min(self.duration, max(self.position, self.start_time + 0.25))
+        self.schedule_refresh_track_selector()
         self.update_selection_label()
         self.draw_editor_bar()
 
@@ -1079,6 +1293,7 @@ class TrackEditor(SectionCard):
 
             log_to_file(f"[EDITOR] exporting cut output={output_path}")
             result = run_subprocess_hidden(command)
+            log_to_file(f"[EDITOR] export result returncode={result.returncode} exists={os.path.exists(output_path)} output={output_path}")
 
             if result.returncode != 0 or not os.path.exists(output_path):
                 self.after(0, lambda: self.export_failed("No se pudo exportar el recorte."))
@@ -1087,8 +1302,9 @@ class TrackEditor(SectionCard):
             self.after(0, lambda: self.export_finished(output_path))
 
         except Exception as e:
+            msg = str(e)
             log_exception("[EDITOR] Error exportando recorte", e)
-            self.after(0, lambda: self.export_failed(str(e)))
+            self.after(0, lambda m=msg: self.export_failed(m))
 
     def export_finished(self, output_path: str):
         self.export_button.configure(state="normal", text="💾 Exportar recorte")
@@ -1157,7 +1373,4 @@ class TrackEditor(SectionCard):
 
     @staticmethod
     def get_duration(audio_path: str) -> float:
-        try:
-            return float(librosa.get_duration(path=audio_path))
-        except Exception:
-            return 0.0
+        return get_audio_duration_fast(audio_path)

@@ -13,7 +13,7 @@ class AudioAnalyzer:
             file_path,
             sr=22050,
             mono=True,
-            offset=20,
+            offset=0,
             duration=120
         )
 
