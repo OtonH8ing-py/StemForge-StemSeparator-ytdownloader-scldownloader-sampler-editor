@@ -1000,3 +1000,23 @@ Cambios:
 - Añadida carpeta futura `src/audio_engine/` como contrato interno para motores de audio.
 - No cambia comportamiento visual ni audio.
 - Objetivo: dejar la base limpia antes del Task Manager y stems.
+
+
+## v35.14 - Task Manager base
+
+Cambios:
+- Añadida carpeta `src/task_manager/`.
+- Añadidos:
+  - `TaskStatus`
+  - `TaskJob`
+  - `TaskResult`
+  - `TaskManager`
+- Cola básica de tareas en segundo plano con:
+  - estado;
+  - progreso;
+  - cancelación;
+  - resultado/error;
+  - ejecución con workers.
+- Integración mínima en `main_window.py`.
+- No cambia todavía el flujo existente de descarga/análisis/editor.
+- Objetivo: preparar stems y tareas pesadas sin bloquear UI.

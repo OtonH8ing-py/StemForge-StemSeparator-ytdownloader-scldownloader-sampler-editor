@@ -4,7 +4,7 @@ from pathlib import Path
 
 APP_NAME = "FastSamplerDownloaderEditor"
 APP_SHORT_NAME = "FSDLE"
-APP_VERSION = "0.5.43-performance-v35.13.1"
+APP_VERSION = "0.5.44-performance-v35.14"
 APP_AUTHOR = "Adrian Oton"
 APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
 APP_CONTACT = "adrianoton99@gmail.com"

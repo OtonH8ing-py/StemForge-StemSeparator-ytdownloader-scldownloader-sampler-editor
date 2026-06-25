@@ -41,6 +41,7 @@ from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 from .tool_manager import build_default_tool_registry
 from .audio_session import AudioSessionManager
+from .task_manager import TaskManager
 
 
 class DownloaderApp(ctk.CTk):
@@ -63,6 +64,7 @@ class DownloaderApp(ctk.CTk):
         self.icons = IconStore()
         self.tool_registry = build_default_tool_registry()
         self.audio_session = AudioSessionManager()
+        self.task_manager = TaskManager(max_workers=1)
 
         self.last_downloaded_file = None
         self.current_player_file = None
@@ -83,6 +85,7 @@ class DownloaderApp(ctk.CTk):
         self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
         self.log(f"Herramientas registradas: {', '.join(self.tool_registry.ids(include_disabled=True))}")
         self.log("Audio Session Manager activo.")
+        self.log("Task Manager activo. Workers: 1")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
