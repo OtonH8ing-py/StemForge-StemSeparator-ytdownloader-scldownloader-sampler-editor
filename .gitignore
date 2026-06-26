@@ -48,3 +48,22 @@ Thumbs.db
 # FFmpeg binarios
 bin/ffmpeg.exe
 bin/ffprobe.exe
+# Entornos Python locales
+.venv_demucs/
+venv_demucs/
+# Python cache
+*.py[cod]
+# Build / packaging
+# Logs
+app.log
+# Audio/stem generated output
+demucs_test/
+separated/
+Stems/
+**/Stems/
+# Local Python installers/downloads
+python-*.exe
+Python-*.tgz
+
+# Zips temporales / builds locales
+*.zip

@@ -15,6 +15,7 @@ from .app_cache import ensure_preview_wav, get_audio_duration_fast, trim_preview
 from .theme import COLORS, FONTS, SIZES
 from .components.icon_loader import IconStore
 from .components.icon_button import IconButton
+from .components.fast_transport_button import FastTransportButton
 
 
 PLAY_ICON = "▶"
@@ -72,10 +73,14 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.load_token = None
         self.prepare_after_id = None
+        self.player_loop_after_id = None
+        self.transport_action_after_id = None
         self.list_open = False
 
         self.volume_var = ctk.DoubleVar(value=80)
         self.icons = IconStore()
+        self._play_icon_ref = self._get_icon("play", size=PLAYER_ICON_SIZE, variant="black")
+        self._pause_icon_ref = self._get_icon("pause", size=PLAYER_ICON_SIZE, variant="black")
         self.play_pause_visual_token = 0
         self.current_play_pause_visual = None
         self.current_play_pause_state = None
@@ -112,20 +117,11 @@ class IntegratedPlayer(ctk.CTkFrame):
 
     def set_play_pause_visual(self, playing: bool, state: str | None = None, defer: bool = False):
         """
-        v35.6:
-        Volvemos a los iconos PNG/CTkImage, como en la línea visual buena.
-
-        Optimización:
-        - Cacheamos el estado visual.
-        - Si ya está mostrando pause y sigue sonando, no volvemos a configurar el botón.
-        - Esto evita el coste de cambiar imagen cuando haces seek muchas veces.
+        v36.8.3:
+        Usa FastTransportButton vectorial con repintado inmediato del canvas.
         """
         if not hasattr(self, "play_pause_button"):
             return
-
-        if not hasattr(self, "current_play_pause_visual"):
-            self.current_play_pause_visual = None
-            self.current_play_pause_state = None
 
         desired = "pause" if playing else "play"
         desired_state = state if state is not None else self.current_play_pause_state
@@ -139,14 +135,16 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.current_play_pause_visual = desired
         self.current_play_pause_state = desired_state
 
-        icon_name = "pause" if playing else "play"
-        fallback = PAUSE_ICON if playing else PLAY_ICON
-        kwargs = self._button_image_kwargs(icon_name, fallback, PLAYER_ICON_SIZE, variant="black")
-
-        if desired_state is not None:
-            kwargs["state"] = desired_state
-
-        self.play_pause_button.configure(**kwargs)
+        if hasattr(self.play_pause_button, "set_playing"):
+            if desired_state is not None:
+                self.play_pause_button.configure(state=desired_state)
+            self.play_pause_button.set_playing(playing, repaint_now=True)
+        else:
+            fallback = PAUSE_ICON if playing else PLAY_ICON
+            kwargs = {"text": fallback}
+            if desired_state is not None:
+                kwargs["state"] = desired_state
+            self.play_pause_button.configure(**kwargs)
 
     def _build_ui(self):
         self.track_list_container = ctk.CTkFrame(
@@ -241,18 +239,17 @@ class IntegratedPlayer(ctk.CTkFrame):
         )
         self.prev_button.grid(row=0, column=0, padx=5)
 
-        self.play_pause_button = IconButton(
+        self.play_pause_button = FastTransportButton(
             self.controls_frame,
             command=self.toggle_play_pause,
             width=46,
             height=46,
             state="disabled",
+            mode="play",
             fg_color=COLORS["text_strong"],
             hover_color="#DCE3EB",
-            text_color=COLORS["bg"],
-            font=("Segoe UI Symbol", 17, "bold"),
+            icon_color=COLORS["bg"],
             corner_radius=23,
-            **self._button_image_kwargs("play", PLAY_ICON, PLAYER_ICON_SIZE, variant="black"),
         )
         self.play_pause_button.grid(row=0, column=1, padx=5)
 
@@ -849,24 +846,90 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.update_current_track_highlight()
 
     def toggle_play_pause(self):
+        """
+        v36.8.2:
+        Respuesta visual optimista.
+
+        El botón cambia de icono antes de ejecutar pygame/load/handoff. Después
+        se agenda la acción real con after(1), permitiendo que Tk pinte el botón
+        como en el mixer de stems.
+        """
         if not self.is_loaded:
             return
+
         try:
+            if self.transport_action_after_id:
+                try:
+                    self.after_cancel(self.transport_action_after_id)
+                except Exception:
+                    pass
+                self.transport_action_after_id = None
+
             if self.is_playing:
-                self.pause_audio()
+                self.update_current_position()
+                self.is_playing = False
+                self.is_paused = True
+
+                try:
+                    if self.player_loop_after_id:
+                        self.after_cancel(self.player_loop_after_id)
+                except Exception:
+                    pass
+                self.player_loop_after_id = None
+
+                self.set_play_pause_visual(False)
+                self.transport_action_after_id = self.after(1, self._pause_audio_after_visual)
                 return
+
             if self.is_paused:
-                pygame.mixer.music.unpause()
                 self.is_paused = False
                 self.is_playing = True
                 self.start_time = time.time()
                 self.start_offset = self.position
                 self.set_play_pause_visual(True)
-                self.update_player_loop()
+                self.transport_action_after_id = self.after(1, self._resume_audio_after_visual)
                 return
-            self.play_from_position(self.position)
+
+            seconds = self.position
+            self.is_playing = True
+            self.is_paused = False
+            self.start_offset = seconds
+            self.start_time = time.time()
+            self.set_play_pause_visual(True)
+            self.transport_action_after_id = self.after(1, lambda s=seconds: self._play_audio_after_visual(s))
+
         except Exception as e:
             self.log(f"Error en Play/Pause: {e}")
+
+    def _pause_audio_after_visual(self):
+        self.transport_action_after_id = None
+        pause_start = now_perf()
+        try:
+            pygame.mixer.music.pause()
+            perf_log("player.pause_done", start=pause_start, position=self.position)
+        except Exception as e:
+            self.log(f"Error pausando audio: {e}")
+
+    def _resume_audio_after_visual(self):
+        self.transport_action_after_id = None
+        try:
+            pygame.mixer.music.unpause()
+            self.start_player_loop()
+        except Exception as e:
+            self.is_playing = False
+            self.is_paused = True
+            self.set_play_pause_visual(False)
+            self.log(f"Error reanudando audio: {e}")
+
+    def _play_audio_after_visual(self, seconds: float):
+        self.transport_action_after_id = None
+        try:
+            self.play_from_position(seconds)
+        except Exception as e:
+            self.is_playing = False
+            self.is_paused = False
+            self.set_play_pause_visual(False)
+            self.log(f"Error reproduciendo audio: {e}")
 
     def play_from_position(self, seconds: float):
         play_click_start = now_perf()
@@ -938,6 +1001,9 @@ class IntegratedPlayer(ctk.CTkFrame):
             self.start_player_loop()
 
         except Exception as e:
+            self.is_playing = False
+            self.is_paused = False
+            self.set_play_pause_visual(False)
             perf_log("player.play_error", error=str(e))
             self.log(f"No se pudo saltar a esa posición: {e}")
 

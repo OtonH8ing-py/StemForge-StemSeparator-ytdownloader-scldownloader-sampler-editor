@@ -4,6 +4,7 @@ import time
 import traceback
 import platform
 import subprocess
+import threading
 from pathlib import Path
 
 from .config import (
@@ -14,6 +15,34 @@ from .config import (
     BUNDLED_FFPROBE_EXE,
     get_ffmpeg_executable,
 )
+
+
+_LOG_LOCK = threading.RLock()
+_MAX_LOG_MESSAGE_CHARS = 12000
+
+
+def _safe_log_text(message: object) -> str:
+    """
+    Normaliza mensajes de log para que cada evento se escriba de forma atómica.
+
+    Evita que mensajes multilínea de varios hilos se mezclen entre sí y limita
+    textos gigantes para que el log no se vuelva inmanejable.
+    """
+    try:
+        text = str(message)
+    except Exception:
+        text = "<mensaje de log no convertible a texto>"
+
+    if len(text) > _MAX_LOG_MESSAGE_CHARS:
+        text = text[:_MAX_LOG_MESSAGE_CHARS] + "... [log truncado]"
+
+    return text
+
+
+def _write_log_line(timestamp: str, text: str) -> None:
+    with open(get_log_file(), "a", encoding="utf-8") as f:
+        for line in text.splitlines() or [""]:
+            f.write(f"[{timestamp}] {line}\n")
 
 
 def get_appdata_dir() -> str:
@@ -45,19 +74,20 @@ def get_log_file() -> str:
 def log_to_file(message: str) -> None:
     try:
         timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with open(get_log_file(), "a", encoding="utf-8") as f:
-            f.write(f"[{timestamp}] {message}\n")
+        text = _safe_log_text(message)
+        with _LOG_LOCK:
+            _write_log_line(timestamp, text)
     except Exception:
         # El sistema de logs nunca debe romper la app.
         pass
 
 
 def log_exception(context: str, exc: BaseException) -> None:
-    log_to_file(f"[ERROR] {context}: {exc}")
     try:
-        log_to_file(traceback.format_exc())
+        formatted = traceback.format_exc()
     except Exception:
-        pass
+        formatted = ""
+    log_to_file(f"[ERROR] {context}: {exc}\n{formatted}".rstrip())
 
 
 def install_global_exception_hook() -> None:
@@ -68,9 +98,8 @@ def install_global_exception_hook() -> None:
 
     def hook(exc_type, exc_value, exc_traceback):
         try:
-            log_to_file("[FATAL] Excepción no controlada:")
             formatted = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
-            log_to_file(formatted)
+            log_to_file("[FATAL] Excepción no controlada:\n" + formatted)
         finally:
             original_hook(exc_type, exc_value, exc_traceback)
 

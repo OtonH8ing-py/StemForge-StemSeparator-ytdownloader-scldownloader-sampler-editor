@@ -35,7 +35,6 @@ class CircularProgress(ctk.CTkFrame):
     def set(self, value: float, text: str | None = None):
         self.value = max(0.0, min(1.0, value))
         self.draw(text=text)
-        self.canvas.update_idletasks()
 
     def reset(self):
         self.value = 0.0

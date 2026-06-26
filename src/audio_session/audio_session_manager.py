@@ -7,7 +7,7 @@ from ..app_logger import log_to_file
 from ..perf_logger import perf_log
 
 
-AudioOwner = Literal["none", "player", "editor", "tool"]
+AudioOwner = Literal["none", "player", "editor", "tool", "stems"]
 
 
 @dataclass(slots=True)

@@ -353,3 +353,11 @@ def trim_preview_cache(max_bytes: int = 3 * 1024 * 1024 * 1024) -> None:
                 pass
     except Exception as exc:
         log_to_file(f"[CACHE] trim error: {exc}")
+
+
+def get_cache_root_for_manager():
+    """
+    Compatibilidad para CacheManager.
+    Devuelve la carpeta raíz real de caché usada por app_cache.py.
+    """
+    return get_cache_dir()

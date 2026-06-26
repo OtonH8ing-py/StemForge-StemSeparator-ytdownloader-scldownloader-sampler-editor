@@ -1020,3 +1020,496 @@ Cambios:
 - Integración mínima en `main_window.py`.
 - No cambia todavía el flujo existente de descarga/análisis/editor.
 - Objetivo: preparar stems y tareas pesadas sin bloquear UI.
+
+
+## v35.15 - Cache Manager base
+
+Cambios:
+- Añadida carpeta `src/cache_manager/`.
+- Añadidos:
+  - `CachePaths`
+  - `CachePolicy`
+  - `CacheStats`
+  - `CacheManager`
+- Estructura preparada:
+  - `previews`
+  - `analysis_audio`
+  - `waveforms`
+  - `stems`
+  - `tmp`
+- Integración mínima en `main_window.py`.
+- El arranque ahora muestra resumen más detallado de caché.
+- No borra caché automáticamente todavía.
+- Objetivo: preparar stems sin que la caché crezca sin control.
+
+
+## v35.15.1 - Fix Cache Manager root
+
+Cambios:
+- Corregido `get_cache_root_for_manager()` en `app_cache.py`.
+- Ahora devuelve `get_cache_dir()` en vez de una constante inexistente.
+- Soluciona el `NameError: CACHE_DIR is not defined` al arrancar.
+
+
+## v35.15.2 - Logger thread-safe
+
+Cambios:
+- `app_logger.py` ahora usa `threading.RLock`.
+- Cada evento de log se escribe de forma atómica.
+- Los mensajes multilínea se escriben línea a línea bajo el mismo lock.
+- Se reducen líneas partidas/mezcladas cuando escriben varios hilos a la vez.
+- Tracebacks y errores fatales se agrupan mejor.
+- No cambia comportamiento de audio, editor, reproductor, descargas ni caché.
+
+
+## v35.16 - Cache cleanup seguro / política de limpieza
+
+Cambios:
+- `CachePolicy` ampliado con:
+  - `auto_temp_cleanup_enabled`;
+  - `max_cleanup_batch_bytes`;
+  - límites por previews, análisis, waveforms y stems.
+- `CacheManager` ampliado con:
+  - `startup_maintenance()`;
+  - `cleanup_temp()`;
+  - `plan_cleanup()`;
+  - `cleanup_oldest()`;
+  - `list_items()`;
+  - `needs_cleanup()` por categoría.
+- Al arrancar solo se limpian temporales propios de `cache/tmp`.
+- No se borran automáticamente previews, analysis_audio, waveforms ni stems.
+- Preparado para futuras opciones de limpieza manual desde UI.
+
+
+## v36.0 - Stem Separator foundation
+
+Cambios:
+- Añadida arquitectura `src/stem_separator/`.
+- Añadida UI experimental `StemSeparatorPanel`.
+- Añadido `StemService`.
+- Añadido `StemModelRegistry`.
+- Añadido backend `mock` para probar flujo sin modelos pesados.
+- Conectado con `TaskManager`.
+- Preparadas opciones:
+  - Demo Voz / Instrumental;
+  - Demo 4 stems;
+  - Demucs htdemucs futuro;
+  - UVR/MDX futuro.
+- La versión v36.0 NO separa audio real todavía.
+- Genera un manifest de prueba en `Stems/<canción>/stems_manifest_v36_0.json`.
+- Objetivo: validar UI + jobs + salida antes de instalar Demucs/PyTorch/modelos.
+
+
+## v36.1 - Stem source/output controls
+
+Cambios:
+- El separador de stems ya no depende de que el reproductor cambie de pista.
+- La canción a separar queda fijada explícitamente en el panel.
+- Añadido desplegable de canciones del workspace actual.
+- Añadido botón `Usar canción actual`.
+- Añadido selector de carpeta de salida.
+- Por defecto guarda en `<workspace>/Stems/<canción>/`.
+- Si se elige otra carpeta, guarda en `<carpeta elegida>/Stems/<canción>/`.
+- Mantiene backend demo/mock.
+- No separa audio real todavía.
+
+
+## v36.1.1 - Stem panel colapsable + workspace autoload
+
+Cambios:
+- El separador de stems ahora usa `SectionCard` con botón `Mostrar/Ocultar`, igual que otras herramientas.
+- Arranca cerrado por defecto.
+- Al mostrarlo, carga automáticamente la lista del workspace.
+- Eliminado el botón manual `Actualizar lista`.
+- La canción a separar sigue siendo fija y no cambia sola al cambiar pistas en el reproductor.
+- Mantiene `Usar canción actual` para fijar la pista que esté sonando/cargada.
+- Mantiene selector de carpeta de salida.
+
+
+## v36.2 - Stem Results Panel
+
+Cambios:
+- Añadido `src/components/stem_results_panel.py`.
+- Al finalizar una separación demo se muestran los stems generados debajo del panel.
+- Añadidas filas tipo mixer:
+  - nombre del stem;
+  - waveform demo;
+  - botón Mute;
+  - botón Solo;
+  - volumen visual.
+- Los controles son visuales todavía; el motor multipista real llegará después.
+- Preparado para que Demucs genere WAV reales y se sustituyan las waveforms demo por waveforms reales.
+
+
+## v36.3 - Stem mixer layout + transport demo
+
+Cambios:
+- El mixer de stems adopta layout tipo Moises/Rekordbox:
+  - controles de pista a la izquierda;
+  - waveform a la derecha;
+  - nombre de pista visible: Voz, Instrumental, Batería, Bajo, Otro.
+- Añadido timeline superior con playhead común.
+- Añadido transporte demo:
+  - play/pause;
+  - stop;
+  - seek visual sincronizado.
+- Las pistas audibles se iluminan y las muteadas/no activas se atenúan.
+- Mute/Solo/Volumen siguen siendo visuales.
+- Todavía no hay audio multipista real.
+
+
+## v36.4 - stem mixer alignment polish
+- timeline superior alineado con el inicio real de las waveforms.
+- controles laterales centrados verticalmente respecto a cada pista.
+- eliminado el bloque blanco de reproducción; ahora solo hay playhead vertical.
+- transporte ajustado para quedar alineado con la zona de pistas.
+
+
+## v36.5 - Stem waveform layout polish
+
+Cambios:
+- Eliminado el fondo/recuadro cyan de las waveforms.
+- Recuperado estilo de waveform por líneas verticales sobre fondo oscuro.
+- El mute/solo cambia la waveform a gris/cyan sin cambiar a bloque de color.
+- Eliminado hueco grande entre timeline y pistas.
+- Transporte y timeline en la misma línea.
+- Timeline y waveforms quedan visualmente mejor agrupados.
+
+
+## v36.6 - Stem timeline + controls polish
+
+Cambios:
+- La regla superior se alinea exactamente con el inicio de las waveforms.
+- Añadidas marcas de tiempo tipo Audacity en la regla.
+- Playhead sincronizado entre regla y waveforms.
+- Botones de transporte con tamaño fijo para evitar cambios de forma visual.
+- Evitado spam de logs al arrastrar volumen.
+- Preparado para que la duración sea dinámica cuando entren stems reales.
+
+
+## v36.7 - Stem transport row realignment
+- Transporte y timeline en una sola fila, justo encima de las waveforms.
+- Botón play/pause con los iconos del reproductor.
+- Stop con icono y tamaño fijo.
+- Eliminado el salto visual de la regla arriba separada.
+
+
+## v36.7.1 - Fix Stem Results duration
+
+Cambios:
+- Corregido error al mostrar resultados de stems:
+  - `StemResultsPanel object has no attribute duration`.
+- `StemResultsPanel` ahora inicializa duración desde el constructor.
+- Se mantiene layout v36.7:
+  - timeline inline;
+  - iconos play/pause;
+  - stop fijo;
+  - resultados cargando correctamente.
+
+
+## v36.7.2 - Stem timeline alignment + icon fallback
+
+Cambios:
+- La regla/timeline empieza exactamente donde empiezan las waveforms.
+- Play/Stop quedan dentro de la columna izquierda del mixer, no desplazando la regla.
+- Corregido desalineado del playhead entre regla y pistas.
+- Play/Pause intenta usar iconos del pack y conserva fallback visible para evitar botones vacíos.
+- Stop igual: icono si carga, fallback visible si no.
+
+
+## v36.7.3 - Stem mixer compact visual polish
+
+Cambios:
+- Mixer más compacto y pegado visualmente.
+- Filas de stems con altura fija para evitar huecos grandes.
+- Transporte y regla más cerca de las pistas.
+- Botones play/pause y stop con iconos visibles estables, evitando botones vacíos.
+- Mantiene alineación entre timeline y waveforms.
+
+
+## v36.7.4 - Stem icons + compact spacing fix
+
+Cambios:
+- Play/Pause vuelve a usar PNG reales del pack de iconos del reproductor.
+- Stop usa PNG real si está disponible.
+- Se guarda referencia de los iconos para evitar botones vacíos en CTk/Tk.
+- Eliminada la nota visual bajo la regla para quitar hueco.
+- Regla/timeline más pegada a las filas de stems.
+- Mantiene tamaño compacto de pistas/waveform de v36.7.3.
+
+
+## v36.7.5 - Stem mixer iconbutton + compact gap
+
+Cambios:
+- Play/Pause y Stop usan `IconButton`, el mismo enfoque robusto que evita iconos invisibles en CTk.
+- Transporte con altura fija para quitar huecos invisibles.
+- Timeline más pegado a la primera pista.
+- Filas de stems algo más compactas manteniendo el tamaño visual de waveforms.
+
+
+## v36.7.6 - Stem timeline sync fix
+
+Cambios:
+- Corregida desincronización visual entre la regla superior y las waveforms.
+- La timeline tenía unos píxeles más de ancho que las waveforms.
+- Añadido margen derecho equivalente al margen real de las filas de stems.
+- Playhead de regla y playhead de pistas ahora recorren exactamente la misma anchura.
+
+
+## v36.8 - Demucs backend foundation
+
+Cambios:
+- Añadido `src/stem_separator/backends/demucs_backend.py`.
+- Añadido `DemucsBackend`.
+- Añadido `DemucsProbeResult`.
+- Detecta:
+  - módulo Python `demucs`;
+  - ejecutable `demucs`;
+  - PyTorch;
+  - CUDA/GPU.
+- Añadida función para construir el comando real de Demucs.
+- Añadido botón `Comprobar Demucs` en el panel de stems.
+- La ejecución real de Demucs sigue desactivada en esta versión para evitar cambios pesados sin validar.
+
+
+## v36.8.1 - Player/editor button fluency
+
+Cambios:
+- Reproductor inferior:
+  - iconos Play/Pause precargados;
+  - cambio visual mediante `IconButton.set_icon()`;
+  - evita reconfigurar el botón completo al reproducir/pausar.
+- Editor de audio:
+  - mismo sistema ultraligero para Play/Pause.
+- Objetivo:
+  - que el botón responda tan fluido como el del mixer de stems.
+- Mantiene v36.8 Demucs foundation.
+
+
+## v36.8.2 - Optimistic transport buttons
+
+Cambios:
+- Reproductor inferior:
+  - el icono Play/Pause cambia antes de ejecutar pygame;
+  - la acción real se agenda con `after(1)`;
+  - sensación visual más parecida al mixer de stems.
+- Editor de audio:
+  - mismo sistema optimista;
+  - pausa/reproducción cambian el icono al instante;
+  - se mantiene toda la lógica actual de audio, foco y loop.
+- Mantiene v36.8 Demucs foundation.
+
+
+## v36.8.3 - Fast canvas transport buttons
+
+Cambios:
+- Nuevo componente `FastTransportButton`.
+- Reproductor inferior:
+  - Play/Pause ya no usa CTkImage para el icono principal;
+  - dibuja Play/Pause vectorial en Canvas;
+  - repinta solo ese Canvas pequeño inmediatamente.
+- Editor:
+  - mismo botón vectorial para Play/Pause.
+- Mantiene funcionalidades actuales:
+  - foco de audio;
+  - play/pause/resume;
+  - seek;
+  - loops;
+  - estados disabled/normal.
+- Objetivo: fluidez visual real al pulsar rápido.
+
+
+## v36.9 - Demucs real execution
+
+Cambios:
+- El modelo `Demucs htdemucs (real)` ya puede lanzar Demucs si está instalado.
+- Ejecuta Demucs en TaskManager, sin bloquear la UI.
+- Usa CPU o CUDA/GPU según detección.
+- Normaliza los WAV generados a:
+  - `vocals.wav`
+  - `drums.wav`
+  - `bass.wav`
+  - `other.wav`
+- Mantiene el mixer visual de stems.
+- Si Demucs no está instalado, devuelve error claro sin romper la app.
+
+
+## v36.9.1 - Demucs TorchCodec preflight
+
+Cambios:
+- El botón `Comprobar Demucs` ahora también detecta TorchCodec/AudioEncoder.
+- Si falta TorchCodec, la app avisa antes de lanzar una separación larga.
+- Mensaje de error más claro:
+  `TorchCodec falta o no carga el encoder de audio`.
+- Comando Demucs ajustado con `--filename "{stem}.{ext}"` para simplificar la salida.
+
+
+## v36.9.2 - Demucs external environment support
+
+Cambios:
+- La app ahora busca automáticamente un entorno dedicado: `.venv_demucs/Scripts/python.exe`.
+- Si existe, lo prefiere para ejecutar Demucs.
+- Esto evita depender del Python 3.14 de la app, que en Windows está dando problemas con TorchCodec.
+- TorchCodec solo se exige si la versión de torchaudio realmente lo necesita.
+- Estado `Comprobar Demucs` muestra si usa `venv_demucs` o `venv app`.
+
+
+## v36.10 - Real stem waveforms
+
+Cambios:
+- El mixer de stems ahora busca los WAV reales generados por Demucs:
+  - `vocals.wav`
+  - `drums.wav`
+  - `bass.wav`
+  - `other.wav`
+- Las waveforms ya no son solo simuladas cuando existen WAV reales.
+- Duración del mixer calculada desde el primer WAV real encontrado.
+- El manifest incluye `engine` y `stem_files`.
+- Textos cambiados de "demo finalizada" a "stems finalizados".
+
+
+## v36.10.1 - Real waveform status/debug
+
+Cambios:
+- El mixer muestra junto al título si está usando `WAV reales` u `ondas demo`.
+- Log extra: `[STEMS] Mixer waveforms: reales=X/Y duracion=...`
+- Log extra de normalización Demucs por cada stem copiado.
+- Mantiene v36.10 con waveforms reales desde WAV.
+
+
+## v36.10.2 - Stem playhead performance
+
+Cambios:
+- Las waveforms reales se dibujan una vez y ya no se redibujan completas en cada tick.
+- El playhead se mueve actualizando solo una línea por canvas.
+- Timeline optimizada igual: ticks estáticos + playhead móvil.
+- Menos lag al hacer scroll mientras el mixer visual está en play.
+- Mantiene estilo de barras minimalistas de la demo, usando amplitud real si hay WAV.
+- Logs del mixer renombrados de `demo` a `visual`.
+
+
+## v36.10.3 - Stem seek + global playhead fix
+
+Cambios:
+- Arreglado error `StemTimelineCanvas has no attribute x_to_ratio`.
+- Restaurados métodos de compatibilidad `x_to_ratio()` y `set_playhead()`.
+- El seek/click en la línea de tiempo vuelve a funcionar.
+- El play/pause del mixer visual vuelve a responder.
+- Se sustituye el playhead local por pista por una línea global única que cruza timeline + todas las waveforms.
+- Al terminar una separación nueva, el panel destruye correctamente lo anterior y vuelve a pintar el resultado nuevo.
+
+
+## v36.10.5 - Per-track playheads restored
+
+Cambios:
+- Revertida la línea global continua: no quedaba visualmente limpia.
+- Vuelve el sistema estable:
+  - una línea en la timeline;
+  - una línea por cada pista/waveform;
+  - todas sincronizadas por el mismo ratio.
+- Las líneas de cada pista ahora ocupan todo el alto del canvas de waveform.
+- Eliminados los overlays/bridges globales que podían generar comportamiento raro.
+- Mantiene optimización: no se redibuja la waveform completa en cada tick, solo se mueve la línea.
+
+
+## v36.10.6 - Playhead visibility fix
+
+Cambios:
+- Arreglado playhead invisible en las pistas del mixer.
+- Causa:
+  - `draw_static()` borraba el item `playhead` del Canvas;
+  - pero conservaba el id antiguo en `self.playhead_item`;
+  - después `coords()` intentaba mover un item ya borrado y no se repintaba.
+- Solución:
+  - reset de `self.playhead_item = None` tras borrar;
+  - playhead dibujado como rectángulo blanco de 2 px para mejor visibilidad con escalado DPI.
+- Se mantiene el sistema estable:
+  - una línea en timeline;
+  - una línea por pista;
+  - todas sincronizadas.
+- Inicializado `player_loop_after_id` en `Player.__init__`.
+
+
+## v36.10.7 - Stability cleanup before commit
+
+Cambios:
+- Confirmado/inicializado `player_loop_after_id` en `Player.__init__`.
+- `FastTransportButton.set_icon()` queda ASCII-only (`play`, `pause`, `stop`) para evitar mojibake.
+- Demucs real queda seleccionable, pero visualmente tratado como dependiente de comprobación de entorno.
+- `StemService` permite lanzar Demucs aunque el registro indique `installed=False`; el backend valida `.venv_demucs`.
+- `.gitignore` ampliado para:
+  - `.venv/`
+  - `.venv_demucs/`
+  - builds
+  - logs
+  - stems/salidas generadas
+  - instaladores Python locales.
+
+
+## v36.10.7.1 - FastTransportButton ASCII cleanup
+
+Cambios:
+- Eliminadas comparaciones con glifos Unicode en `FastTransportButton.configure()`.
+- `FastTransportButton` usa tokens ASCII internos: `play`, `pause`, `stop`.
+
+
+## v36.10.8 - Stability precommit pass
+
+Cambios:
+- Garantizado `self.player_loop_after_id = None` en `Player.__init__`.
+- Corregido `_model_requires_demucs_check()`:
+  - usa `self.model_map`;
+  - no `self.model_by_label`.
+- Demucs backend:
+  - cancelación/finalización de proceso más robusta;
+  - `terminate()` seguido de `wait()`;
+  - fallback a `kill()` si no termina.
+- Descripción del modelo Demucs aclara que requiere comprobar `.venv_demucs`.
+- Añadido `docs/PRECOMMIT_STEMS_CHECKLIST.md`.
+
+
+## v36.11.0 - Reproducción real del mixer de stems
+
+Cambios:
+- Añadido motor `StemStreamMixer`:
+  - prepara stems WAV reales a PCM s16;
+  - mezcla chunks en Python;
+  - reproduce el resultado por `pygame.mixer.Channel`;
+  - soporta play/pause/stop/seek;
+  - aplica mute, solo y volumen por pista.
+- Audio focus:
+  - si suena el mixer y se pulsa play en reproductor/editor, se para el mixer;
+  - si suena reproductor/editor y se pulsa play en mixer, se paran los otros.
+- El playhead visual sigue sincronizado con la reproducción real de stems.
+
+
+## v36.11.1 - Fix stream corto en mixer de stems
+
+Cambios:
+- Arreglado corte del audio tras pocos segundos.
+- Causas probables corregidas:
+  - los `pygame.mixer.Sound` de chunks no conservaban referencia viva;
+  - un chunk silencioso se interpretaba como final de canción.
+- Ahora el motor:
+  - conserva referencias de los últimos chunks;
+  - solo termina cuando todos los WAV llegan a EOF;
+  - permite silencios reales sin parar la reproducción.
+- Chunk aumentado a 180 ms para reducir underruns.
+
+
+## v36.11.3 - Codex fluency pass vetted
+
+Base: versión optimizada por Codex sobre v36.11.1.
+
+Validado y ajustado:
+- Comprobar Demucs en hilo de fondo.
+- Botón Cancelar en separación de stems.
+- Preparación de audio del mixer en segundo plano con estado `Audio: preparando/listo`.
+- Mixer con ruta rápida `numpy` si está disponible.
+- Progreso de descarga limitado para no saturar Tkinter.
+- `FastTransportButton` en el mixer.
+- Cancelación más robusta:
+  - bloquea controles durante proceso;
+  - restaura controles al completar, fallar o cancelar;
+  - limpia `current_job_id`.
+- `StemStreamMixer.prepare()` evita reprocesar si el audio ya está preparado.

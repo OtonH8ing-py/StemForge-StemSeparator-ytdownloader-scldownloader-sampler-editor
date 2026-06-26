@@ -35,13 +35,16 @@ from .components.circular_progress import CircularProgress, TinySpinner
 from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
 from .components.icon_button import IconButton
+from .components.stem_separator_panel import StemSeparatorPanel
 from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
 from .perf_logger import now_perf, perf_log
-from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav
+from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav, get_cache_root_for_manager
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 from .tool_manager import build_default_tool_registry
 from .audio_session import AudioSessionManager
 from .task_manager import TaskManager
+from .cache_manager import CacheManager, CachePolicy, build_cache_paths
+from .stem_separator import StemService
 
 
 class DownloaderApp(ctk.CTk):
@@ -65,6 +68,10 @@ class DownloaderApp(ctk.CTk):
         self.tool_registry = build_default_tool_registry()
         self.audio_session = AudioSessionManager()
         self.task_manager = TaskManager(max_workers=1)
+        self.cache_manager = CacheManager(build_cache_paths(get_cache_root_for_manager()), CachePolicy())
+        self.cache_manager.ensure_structure()
+        self.cache_manager.startup_maintenance()
+        self.stem_service = StemService(self.task_manager)
 
         self.last_downloaded_file = None
         self.current_player_file = None
@@ -74,6 +81,8 @@ class DownloaderApp(ctk.CTk):
         self.analysis_pending_file = None
         self.analysis_debounce_after_id = None
         self.analysis_pending_queue_file = None
+        self._last_download_progress_ui = 0.0
+        self._last_download_progress_value = -1.0
 
         self._build_ui()
 
@@ -82,10 +91,15 @@ class DownloaderApp(ctk.CTk):
         self.log(f"FFmpeg usado: {get_ffmpeg_executable()}")
         self.log(f"FFmpeg interno existe: {BUNDLED_FFMPEG_EXE} -> {__import__('os').path.exists(BUNDLED_FFMPEG_EXE)}")
         self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
-        self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
+        try:
+            self.log(self.cache_manager.summary_line())
+        except Exception:
+            self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
         self.log(f"Herramientas registradas: {', '.join(self.tool_registry.ids(include_disabled=True))}")
         self.log("Audio Session Manager activo.")
         self.log("Task Manager activo. Workers: 1")
+        self.log("Cache Manager activo.")
+        self.log("Stem Separator foundation activo. Backend demo/mock. Panel colapsable.")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
@@ -142,6 +156,7 @@ class DownloaderApp(ctk.CTk):
 
         self._build_download_card()
         self._build_analysis_card()
+        self._build_stem_separator_card()
         self._build_editor_card()
 
         # Reproductor fijo inferior.
@@ -467,6 +482,29 @@ class DownloaderApp(ctk.CTk):
         )
         self.analysis_note_label.pack(anchor="w")
 
+    def _build_stem_separator_card(self):
+        self.stem_separator_card = SectionCard(
+            self.main_frame,
+            title="Separador de stems",
+            icon="icon:analysis",
+            subtitle="Experimental: elige una canción fija y prepara separación vocal/instrumental o 4 stems.",
+            start_expanded=False,
+            on_expand=lambda: self.stem_separator_panel.activate_panel() if hasattr(self, "stem_separator_panel") else None,
+        )
+        self.stem_separator_card.pack(fill="x", padx=8, pady=(0, 12))
+
+        self.stem_separator_panel = StemSeparatorPanel(
+            self.stem_separator_card.body,
+            stem_service=self.stem_service,
+            get_current_file=self.get_current_track_for_editor,
+            get_output_folder=lambda: self.output_folder,
+            get_library_files=lambda: list(self.player.library_files) if hasattr(self, "player") else [],
+            log_callback=self.log,
+            on_mixer_play_start=self.stop_audio_for_stems,
+            audio_session=self.audio_session,
+        )
+        self.stem_separator_panel.pack(fill="x")
+
     def _build_editor_card(self):
         self.track_editor = TrackEditor(
             self.main_frame,
@@ -490,7 +528,28 @@ class DownloaderApp(ctk.CTk):
 
         return None
 
-    def stop_player_for_editor(self):
+    def stop_stem_mixer_if_other_audio_starts(self):
+        try:
+            if hasattr(self, "stem_separator_panel"):
+                self.stem_separator_panel.external_stop()
+        except Exception as e:
+            log_exception("[APP] Error parando mixer de stems", e)
+
+    def stop_audio_for_stems(self):
+        # Lo llama el mixer de stems justo antes de reproducir.
+        # Paramos player y editor, pero no llamamos a stop_stem_mixer_if_other_audio_starts
+        # para no auto-parar el mixer que está arrancando.
+        try:
+            self.stop_player_for_editor(stop_stems=False)
+        except TypeError:
+            self.stop_player_for_editor()
+        try:
+            if hasattr(self, "track_editor"):
+                self.track_editor.external_stop()
+        except Exception as e:
+            log_exception("[APP] Error parando editor antes de reproducir stems", e)
+
+    def stop_player_for_editor(self, stop_stems: bool = True):
         """
         Lo llama el editor SOLO cuando se le da Play al recorte.
 
@@ -505,6 +564,9 @@ class DownloaderApp(ctk.CTk):
         - dejar el reproductor inferior en estado listo/play,
         - NO reiniciar la posición visual.
         """
+        if stop_stems:
+            self.stop_stem_mixer_if_other_audio_starts()
+
         if not hasattr(self, "player"):
             return
 
@@ -551,6 +613,7 @@ class DownloaderApp(ctk.CTk):
         return
 
     def stop_editor_if_player_starts(self):
+        self.stop_stem_mixer_if_other_audio_starts()
         """
         Lo llama el reproductor inferior justo antes de sonar.
         Si el editor estaba reproduciendo/pausado, se para y su botón vuelve a Play.
@@ -730,6 +793,8 @@ class DownloaderApp(ctk.CTk):
 
         self.set_download_button_state(False)
         self.reset_progress()
+        self._last_download_progress_ui = 0.0
+        self._last_download_progress_value = -1.0
 
         self.log("-" * 70)
         self.log("Iniciando descarga...")
@@ -801,9 +866,18 @@ class DownloaderApp(ctk.CTk):
             if progress > 0:
                 progress = max(0.02, progress)
 
+            now = now_perf()
+            progress_delta = abs(progress - self._last_download_progress_value)
+            if progress < 0.999 and progress_delta < 0.01 and (now - self._last_download_progress_ui) < 0.12:
+                return
+
+            self._last_download_progress_ui = now
+            self._last_download_progress_value = progress
             self.set_progress(progress)
 
         elif status == "finished":
+            self._last_download_progress_ui = now_perf()
+            self._last_download_progress_value = 1.0
             self.set_progress(1)
             self.log("Descarga base completada. Procesando archivo...")
 

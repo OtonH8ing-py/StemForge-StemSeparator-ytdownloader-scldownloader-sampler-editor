@@ -22,6 +22,7 @@ from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 from .icon_loader import IconStore
 from .icon_button import IconButton
+from .fast_transport_button import FastTransportButton
 
 
 PLAY_ICON = "▶"
@@ -100,6 +101,7 @@ class TrackEditor(SectionCard):
         self.load_service = EditorLoadService()
         self.has_audio_focus = False
         self.editor_loop_after_id = None
+        self.editor_transport_action_after_id = None
         self.editor_play_visual_token = 0
         self.current_editor_play_visual = None
         self.current_editor_play_state = None
@@ -127,6 +129,8 @@ class TrackEditor(SectionCard):
         self.track_selector_var = tk.StringVar(value="Elegir pista del editor")
         self.selector_name_to_path = {}
         self.icons = IconStore()
+        self._editor_play_icon_ref = self._get_icon("play", size=EDITOR_ICON_SIZE, variant="black")
+        self._editor_pause_icon_ref = self._get_icon("pause", size=EDITOR_ICON_SIZE, variant="black")
         self._last_selector_signature = None
         self._selector_refresh_after_id = None
         self._build_editor_ui()
@@ -153,8 +157,8 @@ class TrackEditor(SectionCard):
 
     def set_editor_play_visual(self, playing: bool, state: str | None = None, defer: bool = False):
         """
-        v35.6:
-        Volvemos a iconos PNG/CTkImage en el editor y cacheamos el estado visual.
+        v36.8.3:
+        Usa FastTransportButton vectorial con repintado inmediato del canvas.
         """
         if not hasattr(self, "play_button"):
             return
@@ -175,14 +179,16 @@ class TrackEditor(SectionCard):
         self.current_editor_play_visual = desired
         self.current_editor_play_state = desired_state
 
-        icon_name = "pause" if playing else "play"
-        fallback = PAUSE_ICON if playing else PLAY_ICON
-        kwargs = self._button_image_kwargs(icon_name, fallback, EDITOR_ICON_SIZE, variant="black")
-
-        if desired_state is not None:
-            kwargs["state"] = desired_state
-
-        self.play_button.configure(**kwargs)
+        if hasattr(self.play_button, "set_playing"):
+            if desired_state is not None:
+                self.play_button.configure(state=desired_state)
+            self.play_button.set_playing(playing, repaint_now=True)
+        else:
+            fallback = PAUSE_ICON if playing else PLAY_ICON
+            kwargs = {"text": fallback}
+            if desired_state is not None:
+                kwargs["state"] = desired_state
+            self.play_button.configure(**kwargs)
 
     def _build_editor_ui(self):
         body = self.body
@@ -297,18 +303,17 @@ class TrackEditor(SectionCard):
         )
         self.back_button.grid(row=0, column=0, padx=6)
 
-        self.play_button = IconButton(
+        self.play_button = FastTransportButton(
             self.transport_row,
             command=self.toggle_play_selection,
             width=50,
             height=50,
             state="disabled",
+            mode="play",
             fg_color=COLORS["text_strong"],
             hover_color="#DCE3EB",
-            text_color=COLORS["bg"],
+            icon_color=COLORS["bg"],
             corner_radius=25,
-            font=("Segoe UI Symbol", 18, "bold"),
-            **self._button_image_kwargs("play", PLAY_ICON, EDITOR_ICON_SIZE, variant="black"),
         )
         self.play_button.grid(row=0, column=1, padx=6)
 
@@ -895,18 +900,74 @@ class TrackEditor(SectionCard):
     # ------------------------------------------------------------
 
     def toggle_play_selection(self):
+        """
+        v36.8.2:
+        Cambio visual optimista igual que el mixer de stems.
+
+        El icono se actualiza antes de llamar a pygame/ensure_loaded, para que
+        el click se sienta instantáneo incluso si el audio tarda unas décimas en
+        cambiar de foco.
+        """
         if not self.is_loaded:
             return
 
-        if self.is_playing:
-            self.pause_editor_audio()
-            return
+        try:
+            if self.editor_transport_action_after_id:
+                try:
+                    self.after_cancel(self.editor_transport_action_after_id)
+                except Exception:
+                    pass
+                self.editor_transport_action_after_id = None
 
-        if self.is_paused:
-            self.play_from_position(self.position)
-            return
+            if self.is_playing:
+                self.update_current_position()
+                self.is_playing = False
+                self.is_paused = True
 
-        self.play_from_position(self.position if self.position else self.start_time)
+                try:
+                    if self.editor_loop_after_id:
+                        self.after_cancel(self.editor_loop_after_id)
+                except Exception:
+                    pass
+                self.editor_loop_after_id = None
+
+                self.set_editor_play_visual(False)
+                self.draw_editor_bar()
+                self.editor_transport_action_after_id = self.after(1, self._pause_editor_audio_after_visual)
+                return
+
+            seconds = self.position if self.is_paused else (self.position if self.position else self.start_time)
+            self.is_playing = True
+            self.is_paused = False
+            self.position = max(self.start_time, min(seconds, self.end_time))
+            self.play_start_offset = self.position
+            self.play_wall_time = time.time()
+
+            self.set_editor_play_visual(True)
+            self.draw_editor_bar()
+            self.editor_transport_action_after_id = self.after(1, lambda s=self.position: self._play_editor_audio_after_visual(s))
+
+        except Exception as e:
+            log_exception("[EDITOR] Error en toggle_play_selection", e)
+
+    def _pause_editor_audio_after_visual(self):
+        self.editor_transport_action_after_id = None
+        try:
+            if self.has_audio_focus:
+                pygame.mixer.music.pause()
+        except Exception:
+            pass
+
+    def _play_editor_audio_after_visual(self, seconds: float):
+        self.editor_transport_action_after_id = None
+        try:
+            self.play_from_position(seconds)
+        except Exception as e:
+            self.is_playing = False
+            self.is_paused = False
+            self.set_editor_play_visual(False)
+            self.draw_editor_bar()
+            log_exception("[EDITOR] Error reproduciendo tras cambio visual", e)
 
     def play_from_position(self, seconds: float):
         editor_play_start = now_perf()
@@ -969,6 +1030,10 @@ class TrackEditor(SectionCard):
             self.start_editor_loop()
 
         except Exception as e:
+            self.is_playing = False
+            self.is_paused = False
+            self.set_editor_play_visual(False)
+            self.draw_editor_bar()
             log_exception("[EDITOR] Error reproduciendo selección", e)
             perf_log("editor.play_error", error=str(e))
             self.status_label.configure(text=f"No se pudo reproducir selección: {e}")
