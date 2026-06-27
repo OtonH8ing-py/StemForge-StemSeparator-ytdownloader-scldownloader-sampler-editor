@@ -8,6 +8,9 @@ from .app_logger import get_appdata_dir, log_to_file, run_subprocess_hidden
 from .config import get_ffmpeg_executable
 
 
+ANALYSIS_CACHE_VERSION = "v2"
+
+
 def get_cache_dir() -> str:
     path = Path(get_appdata_dir()) / "cache"
     path.mkdir(parents=True, exist_ok=True)
@@ -57,6 +60,10 @@ def get_cached_analysis_audio_path(file_path: str) -> str:
 
 def get_waveform_cache_path(file_path: str, bars: int = 260) -> str:
     return os.path.join(get_waveform_cache_dir(), f"{get_cache_key(file_path)}_{bars}.json")
+
+
+def get_colored_waveform_cache_path(file_path: str, bars: int = 640, version: str = "v1") -> str:
+    return os.path.join(get_waveform_cache_dir(), f"{get_cache_key(file_path)}_colored_{version}_{bars}.json")
 
 
 def get_audio_duration_fast(audio_path: str) -> float:
@@ -239,6 +246,40 @@ def save_waveform_cache(file_path: str, values, bars: int = 260) -> None:
         pass
 
 
+def load_colored_waveform_cache(file_path: str, bars: int = 640, version: str = "v1"):
+    path = get_colored_waveform_cache_path(file_path, bars, version)
+    try:
+        if not os.path.exists(path):
+            return None
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        values = data.get("values")
+        if not isinstance(values, list):
+            return None
+        out = []
+        for item in values:
+            if not isinstance(item, dict):
+                return None
+            out.append({
+                "low": float(item.get("low", 0.0)),
+                "mid": float(item.get("mid", 0.0)),
+                "high": float(item.get("high", 0.0)),
+                "peak": float(item.get("peak", 0.0)),
+            })
+        return out
+    except Exception:
+        return None
+
+
+def save_colored_waveform_cache(file_path: str, values, bars: int = 640, version: str = "v1") -> None:
+    path = get_colored_waveform_cache_path(file_path, bars, version)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"version": version, "values": list(values)}, f)
+    except Exception:
+        pass
+
+
 def get_analysis_cache_file() -> str:
     return os.path.join(get_cache_dir(), "analysis_cache.json")
 
@@ -268,6 +309,8 @@ def get_cached_analysis(file_path: str):
     item = cache.get(get_cache_key(file_path))
     if not isinstance(item, dict):
         return None
+    if item.get("version") != ANALYSIS_CACHE_VERSION:
+        return None
     try:
         return (
             item.get("bpm", "—"),
@@ -281,12 +324,23 @@ def get_cached_analysis(file_path: str):
 def set_cached_analysis(file_path: str, bpm, key_name, camelot) -> None:
     cache = _load_analysis_cache()
     cache[get_cache_key(file_path)] = {
+        "version": ANALYSIS_CACHE_VERSION,
         "path": os.path.abspath(file_path),
         "bpm": bpm,
         "key": key_name,
         "camelot": camelot,
     }
     _save_analysis_cache(cache)
+
+
+def delete_cached_analysis(file_path: str) -> None:
+    if not file_path:
+        return
+    cache = _load_analysis_cache()
+    key = get_cache_key(file_path)
+    if key in cache:
+        cache.pop(key, None)
+        _save_analysis_cache(cache)
 
 
 def get_cache_size_bytes() -> int:

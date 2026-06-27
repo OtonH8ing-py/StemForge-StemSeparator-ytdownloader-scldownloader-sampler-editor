@@ -4,7 +4,7 @@ from pathlib import Path
 
 APP_NAME = "FastSamplerDownloaderEditor"
 APP_SHORT_NAME = "FSDLE"
-APP_VERSION = "0.6.11.3-stems-fluency-v36.11.3"
+APP_VERSION = "0.6.13.0-waveform-pro"
 APP_AUTHOR = "Adrian Oton"
 APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
 APP_CONTACT = "adrianoton99@gmail.com"

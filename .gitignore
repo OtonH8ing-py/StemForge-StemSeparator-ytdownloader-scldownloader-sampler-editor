@@ -10,6 +10,7 @@ __pycache__/
 # Builds / ejecutables generados
 build/
 dist/
+portable_prueba/
 installer_output/
 *.spec.bak
 *.manifest
@@ -67,3 +68,7 @@ Python-*.tgz
 
 # Zips temporales / builds locales
 *.zip
+*.exe
+*.msi
+*.iss.tmp
+*.spec

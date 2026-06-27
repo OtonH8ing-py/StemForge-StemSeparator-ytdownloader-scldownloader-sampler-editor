@@ -9,8 +9,10 @@ import subprocess
 import threading
 from array import array
 from pathlib import Path
+from tkinter import filedialog
 import customtkinter as ctk
 import pygame
+from PIL import ImageTk
 
 try:
     import numpy as np
@@ -23,6 +25,12 @@ from .icon_loader import IconStore
 from .icon_button import IconButton
 from .fast_transport_button import FastTransportButton
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
+from ..app_cache import load_colored_waveform_cache, save_colored_waveform_cache
+from ..editor_services.colored_waveform_service import (
+    COLORED_WAVEFORM_VERSION,
+    build_colored_waveform_values,
+)
+from ..editor_services.waveform_image_renderer import WAVEFORM_RENDER_VERSION, render_colored_waveform_image
 
 
 @dataclass(slots=True)
@@ -35,22 +43,72 @@ class StemRowState:
 
 
 class StemWaveformCanvas(ctk.CTkCanvas):
-    def __init__(self, master, stem_name: str, height: int = 58, peaks: list[float] | None = None):
+    def __init__(
+        self,
+        master,
+        stem_name: str,
+        height: int = 58,
+        peaks: list[float] | None = None,
+        colored_peaks: list[dict] | None = None,
+    ):
         super().__init__(master, height=height, bg=COLORS["card_2"], highlightthickness=0, bd=0)
         self.stem_name = stem_name
         self.active = True
         self.playhead_ratio = 0.0
+        self.position = 0.0
+        self.duration = 180.0
+        self.view_start = 0.0
+        self.view_duration = 180.0
         self.peaks = peaks or []
+        self.colored_peaks = colored_peaks or []
         self.playhead_item = None
+        self.inactive_overlay_item = None
         self.show_local_playhead = True
         self._last_draw_size: tuple[int, int] | None = None
+        self._waveform_image_cache_key = None
+        self._waveform_image_ref = None
         self.bind("<Configure>", lambda _event: self.draw_static(force=True))
 
     def set_peaks(self, peaks: list[float] | None):
         self.peaks = peaks or []
         self.draw_static(force=True)
 
-    def set_state(self, *, active: bool, playhead_ratio: float):
+    def set_colored_peaks(self, colored_peaks: list[dict] | None):
+        self.colored_peaks = colored_peaks or []
+        self._waveform_image_cache_key = None
+        self._waveform_image_ref = None
+        self.draw_static(force=True)
+
+    def _stem_palette(self):
+        name = self.stem_name.lower()
+        if "vocal" in name or "voz" in name:
+            return ("#ff4d8d", "#ff9fcb", "#ffd6e8", "#5b263f")
+        if "drum" in name or "bater" in name:
+            return ("#ff7a1a", "#ffd166", "#fff0a3", "#533018")
+        if "bass" in name or "bajo" in name:
+            return ("#2f80ff", "#35d0ff", "#b5f3ff", "#17365f")
+        if "other" in name or "instrumental" in name:
+            return ("#8e5cff", "#24f2a1", "#ffd166", "#2f285f")
+        return ("#1d5cff", "#12b886", "#f59f00", "#273344")
+
+    def set_viewport(self, *, duration: float, view_start: float, view_duration: float):
+        new_duration = max(1.0, float(duration or 180.0))
+        new_view_duration = max(1.0, min(new_duration, float(view_duration or new_duration)))
+        new_view_start = max(0.0, min(new_duration - new_view_duration, float(view_start or 0.0)))
+        changed = (
+            abs(self.duration - new_duration) > 0.001
+            or abs(self.view_duration - new_view_duration) > 0.001
+            or abs(self.view_start - new_view_start) > 0.001
+        )
+        self.duration = new_duration
+        self.view_duration = new_view_duration
+        self.view_start = new_view_start
+        if not changed:
+            return
+        self._last_draw_size = None
+        self.draw_static(force=True)
+
+    def set_state(self, *, active: bool, position: float | None = None, playhead_ratio: float | None = None):
         """
         v36.10.2:
         Antes redibujábamos toda la waveform en cada tick del playhead.
@@ -58,13 +116,13 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         Ahora solo movemos la línea del playhead y la waveform estática se queda cacheada.
         """
         active = bool(active)
-        playhead_ratio = max(0.0, min(1.0, float(playhead_ratio)))
+        if position is None:
+            position = float(playhead_ratio or 0.0) * self.duration
+        self.position = max(0.0, min(self.duration, float(position or 0.0)))
 
         if self.active != active:
             self.active = active
-            self.draw_static(force=True)
-
-        self.playhead_ratio = playhead_ratio
+            self._update_inactive_overlay()
         self.draw_playhead()
 
     def _synthetic_shape(self, i: int) -> float:
@@ -91,7 +149,7 @@ class StemWaveformCanvas(ctk.CTkCanvas):
     def draw_static(self, force: bool = False):
         width = max(10, self.winfo_width())
         height = max(20, self.winfo_height())
-        size = (width, height)
+        size = (width, height, round(self.view_start, 3), round(self.view_duration, 3))
 
         if not force and self._last_draw_size == size:
             return
@@ -100,17 +158,11 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         self.delete("waveform")
         self.delete("playhead")
         self.playhead_item = None
+        self.inactive_overlay_item = None
 
         mid = height / 2
 
-        active_color = COLORS.get("accent", "#00c8ff")
-        inactive_color = "#596174"
-        dark_active = "#3a5063"
-        dark_inactive = "#3d4350"
         center_line = "#2c3547"
-
-        line_color = active_color if self.active else inactive_color
-        dark_line = dark_active if self.active else dark_inactive
 
         self.create_rectangle(0, 0, width, height, fill=COLORS["card_2"], outline="", tags=("waveform",))
         self.create_line(0, mid, width, mid, fill=center_line, width=1, tags=("waveform",))
@@ -118,14 +170,42 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         bars = max(90, min(330, int(width / 4.6)))
         gap = width / bars
 
+        if self.colored_peaks:
+            self.draw_colored_bitmap(width=width, height=height)
+            self.draw_playhead()
+            return
+
+        active_color = COLORS.get("accent", "#00c8ff")
+        inactive_color = "#596174"
+        dark_active = "#3a5063"
+        dark_inactive = "#3d4350"
+        line_color = active_color if self.active else inactive_color
+        dark_line = dark_active if self.active else dark_inactive
+
         if self.peaks:
             source_len = len(self.peaks)
             values = [
-                self.peaks[min(source_len - 1, int(i * source_len / bars))]
+                self.peaks[
+                    min(
+                        source_len - 1,
+                        max(
+                            0,
+                            int(
+                                ((self.view_start + ((i + 0.5) / bars) * self.view_duration) / self.duration)
+                                * source_len
+                            ),
+                        ),
+                    )
+                ]
                 for i in range(bars)
             ]
         else:
-            values = [self._synthetic_shape(i) for i in range(bars)]
+            values = [
+                self._synthetic_shape(
+                    int(((self.view_start + ((i + 0.5) / bars) * self.view_duration) / self.duration) * 1000)
+                )
+                for i in range(bars)
+            ]
 
         # Mantiene el estilo visual de barras minimalistas que gustaba en la demo,
         # pero con amplitud real si hay WAV.
@@ -146,6 +226,74 @@ class StemWaveformCanvas(ctk.CTkCanvas):
             )
 
         self.draw_playhead()
+        self._update_inactive_overlay()
+
+    def draw_colored_bitmap(self, *, width: int, height: int):
+        palette = self._stem_palette()
+        key = (
+            WAVEFORM_RENDER_VERSION,
+            id(self.colored_peaks),
+            len(self.colored_peaks),
+            width,
+            height,
+            round(self.duration, 3),
+            round(self.view_start, 3),
+            round(self.view_duration, 3),
+            palette,
+        )
+        if key != self._waveform_image_cache_key:
+            image = render_colored_waveform_image(
+                self.colored_peaks,
+                width=width,
+                height=height,
+                duration=self.duration,
+                view_start=self.view_start,
+                view_duration=self.view_duration,
+                selected=True,
+                palette=palette,
+            )
+            self._waveform_image_ref = ImageTk.PhotoImage(image)
+            self._waveform_image_cache_key = key
+        self.create_image(0, 0, image=self._waveform_image_ref, anchor="nw", tags=("waveform",))
+        self._update_inactive_overlay()
+
+    def _update_inactive_overlay(self):
+        width = max(10, self.winfo_width())
+        height = max(20, self.winfo_height())
+
+        if self.active:
+            if self.inactive_overlay_item is not None:
+                try:
+                    self.delete(self.inactive_overlay_item)
+                except Exception:
+                    pass
+                self.inactive_overlay_item = None
+            return
+
+        if self.inactive_overlay_item is None:
+            self.inactive_overlay_item = self.create_rectangle(
+                0,
+                0,
+                width,
+                height,
+                fill="#101827",
+                stipple="gray50",
+                outline="",
+                tags=("inactive_overlay",),
+            )
+        else:
+            try:
+                self.coords(self.inactive_overlay_item, 0, 0, width, height)
+            except Exception:
+                self.inactive_overlay_item = None
+                self._update_inactive_overlay()
+                return
+
+        try:
+            self.tag_raise("inactive_overlay")
+            self.tag_raise("playhead")
+        except Exception:
+            pass
 
     def draw_playhead(self):
         # v36.10.6:
@@ -159,7 +307,12 @@ class StemWaveformCanvas(ctk.CTkCanvas):
 
         width = max(10, self.winfo_width())
         height = max(20, self.winfo_height())
-        x = int(width * max(0.0, min(1.0, self.playhead_ratio)))
+        ratio = (self.position - self.view_start) / self.view_duration if self.view_duration else 0.0
+        if ratio < 0.0 or ratio > 1.0:
+            self.delete("playhead")
+            self.playhead_item = None
+            return
+        x = int(width * max(0.0, min(1.0, ratio)))
 
         if self.playhead_item is None:
             # Rectángulo de 2px en vez de line para que se vea bien en CTk/Tk
@@ -263,6 +416,35 @@ def _build_wav_peaks(file_path: str | None, target_peaks: int = 420) -> list[flo
         return []
 
 
+def _build_colored_wav_peaks(file_path: str | None, target_peaks: int = 640) -> list[dict]:
+    if not file_path:
+        return []
+    path = Path(file_path)
+    if not path.exists() or path.suffix.lower() != ".wav":
+        return []
+
+    try:
+        cached = load_colored_waveform_cache(
+            str(path),
+            bars=target_peaks,
+            version=COLORED_WAVEFORM_VERSION,
+        )
+        if cached is not None:
+            return cached
+
+        values = build_colored_waveform_values(str(path), bars=target_peaks)
+        if values:
+            save_colored_waveform_cache(
+                str(path),
+                values,
+                bars=target_peaks,
+                version=COLORED_WAVEFORM_VERSION,
+            )
+        return values or []
+    except Exception:
+        return []
+
+
 def _get_wav_duration(file_path: str | None) -> float | None:
     if not file_path:
         return None
@@ -285,6 +467,10 @@ class StemTrackRow(ctk.CTkFrame):
         self.state = state
         self.on_change = on_change or (lambda **kwargs: None)
         self.is_audible = True
+        self._last_visual_audible = None
+        self._last_volume_label_value = int(self.state.volume * 100)
+        self._last_button_state = None
+        self._colored_waveform_token = None
         self._build_ui()
 
     def _build_ui(self):
@@ -341,7 +527,36 @@ class StemTrackRow(ctk.CTkFrame):
             peaks=_build_wav_peaks(self.state.file_path),
         )
         self.waveform.pack(side="left", fill="x", expand=True)
+        self._start_colored_waveform_worker()
         self._refresh_buttons()
+
+    def _start_colored_waveform_worker(self):
+        if not self.state.file_path:
+            return
+        token = hashlib.sha1(str(self.state.file_path).encode("utf-8", errors="ignore")).hexdigest()
+        self._colored_waveform_token = token
+        threading.Thread(
+            target=self._colored_waveform_worker,
+            args=(self.state.file_path, token),
+            daemon=True,
+        ).start()
+
+    def _colored_waveform_worker(self, file_path: str, token: str):
+        values = _build_colored_wav_peaks(file_path)
+        if not values:
+            return
+        try:
+            self.after(0, lambda v=values, t=token: self._apply_colored_waveform(v, t))
+        except Exception:
+            pass
+
+    def _apply_colored_waveform(self, values: list[dict], token: str):
+        if token != self._colored_waveform_token:
+            return
+        try:
+            self.waveform.set_colored_peaks(values)
+        except Exception:
+            pass
 
     def _display_name(self):
         names = {"vocals": "Voz", "instrumental": "Instrumental", "drums": "Batería", "bass": "Bajo", "other": "Otro"}
@@ -363,18 +578,45 @@ class StemTrackRow(ctk.CTkFrame):
 
     def on_volume(self, value):
         self.state.volume = float(value) / 100.0
-        self.volume_label.configure(text=f"{int(float(value))}%")
+        label_value = int(float(value))
+        if label_value != self._last_volume_label_value:
+            self._last_volume_label_value = label_value
+            self.volume_label.configure(text=f"{label_value}%")
         self.on_change(reason="volume")
 
-    def update_audible_state(self, any_solo: bool, playhead_ratio: float):
+    def apply_mix_state(self, *, muted: bool = False, solo: bool = False, volume: float | None = None):
+        self.state.muted = bool(muted)
+        self.state.solo = bool(solo)
+        if self.state.muted:
+            self.state.solo = False
+        if volume is not None:
+            self.state.volume = max(0.0, min(1.0, float(volume)))
+            self.volume_slider.set(self.state.volume * 100)
+            self._last_volume_label_value = int(self.state.volume * 100)
+            self.volume_label.configure(text=f"{self._last_volume_label_value}%")
+        self._refresh_buttons()
+
+    def update_audible_state(
+        self,
+        any_solo: bool,
+        playhead_ratio: float,
+        *,
+        position: float | None = None,
+    ):
         self.is_audible = (self.state.solo if any_solo else not self.state.muted)
         if self.state.muted:
             self.is_audible = False
-        self.waveform.set_state(active=self.is_audible, playhead_ratio=playhead_ratio)
-        self.configure(fg_color=COLORS["card_2"] if self.is_audible else "#141b2a")
-        self.name_label.configure(text_color=COLORS["text"] if self.is_audible else COLORS["muted"])
+        self.waveform.set_state(active=self.is_audible, position=position, playhead_ratio=playhead_ratio)
+        if self._last_visual_audible != self.is_audible:
+            self._last_visual_audible = self.is_audible
+            self.configure(fg_color=COLORS["card_2"] if self.is_audible else "#141b2a")
+            self.name_label.configure(text_color=COLORS["text"] if self.is_audible else COLORS["muted"])
 
     def _refresh_buttons(self):
+        state = (bool(self.state.muted), bool(self.state.solo))
+        if state == self._last_button_state:
+            return
+        self._last_button_state = state
         self.mute_button.configure(fg_color="#8a3340" if self.state.muted else COLORS["card"], text_color="#ffffff" if self.state.muted else COLORS["text"])
         self.solo_button.configure(fg_color="#d1b23b" if self.state.solo else COLORS["card"], text_color=COLORS["bg"] if self.state.solo else COLORS["text"])
 
@@ -390,6 +632,7 @@ class StemTimelineCanvas(ctk.CTkCanvas):
 
     def set_duration(self, duration: float):
         self.duration = max(1.0, float(duration or 180.0))
+        self._last_draw_size = None
         self.draw_static(force=True)
 
     def set_position(self, position: float):
@@ -409,7 +652,7 @@ class StemTimelineCanvas(ctk.CTkCanvas):
     def draw_static(self, force: bool = False):
         width = max(10, self.winfo_width())
         height = max(28, self.winfo_height())
-        size = (width, height)
+        size = (width, height, round(self.duration, 3))
 
         if not force and self._last_draw_size == size:
             return
@@ -426,8 +669,13 @@ class StemTimelineCanvas(ctk.CTkCanvas):
 
         self.create_rectangle(0, 0, width, height, fill=bg, outline="", tags=("timeline",))
 
-        # Ticks cada 5/15/30s según duración.
-        if self.duration <= 90:
+        if self.duration <= 20:
+            major_step = 2
+            minor_step = 1
+        elif self.duration <= 60:
+            major_step = 5
+            minor_step = 1
+        elif self.duration <= 120:
             major_step = 10
             minor_step = 5
         elif self.duration <= 240:
@@ -440,11 +688,10 @@ class StemTimelineCanvas(ctk.CTkCanvas):
             major_step = 60
             minor_step = 15
 
-        total = int(math.ceil(self.duration / minor_step) * minor_step)
         current = 0
-        while current <= total:
+        while current <= self.duration + minor_step:
             ratio = current / self.duration if self.duration else 0
-            if ratio <= 1.0001:
+            if 0 <= ratio <= 1.0001:
                 x = width * ratio
                 is_major = current % major_step == 0
                 line_h = 18 if is_major else 10
@@ -472,6 +719,10 @@ class StemTimelineCanvas(ctk.CTkCanvas):
         width = max(10, self.winfo_width())
         height = max(28, self.winfo_height())
         ratio = self.position / self.duration if self.duration else 0.0
+        if ratio < 0.0 or ratio > 1.0:
+            self.delete("playhead")
+            self.playhead_item = None
+            return
         x = width * max(0.0, min(1.0, ratio))
 
         if self.playhead_item is None:
@@ -518,8 +769,9 @@ class StemStreamMixer:
     - Soporta play, pause/stop y seek.
     """
 
-    CHUNK_MS = 180
+    CHUNK_MS = 80
     CHANNEL_ID = 7
+    OUTPUT_LATENCY_SECONDS = 0.10
 
     def __init__(self, log_callback=None):
         self.log_callback = log_callback or (lambda text: None)
@@ -532,6 +784,10 @@ class StemStreamMixer:
         self.sampwidth = 2
         self.chunk_frames = int(self.rate * self.CHUNK_MS / 1000)
         self.position = 0.0
+        self.read_position = 0.0
+        self.play_start_position = 0.0
+        self.play_wall_time: float | None = None
+        self.output_latency_seconds = self.OUTPUT_LATENCY_SECONDS
         self.playing = False
         self.finished = False
         self._last_error_logged = False
@@ -542,6 +798,9 @@ class StemStreamMixer:
         self.stem_paths = {k: v for k, v in (stem_paths or {}).items() if v and Path(v).exists()}
         self.normalized_paths = {}
         self.position = 0.0
+        self.read_position = 0.0
+        self.play_start_position = 0.0
+        self.play_wall_time = None
         self.finished = False
 
     def available(self) -> bool:
@@ -646,6 +905,7 @@ class StemStreamMixer:
     def _open_waves_at(self, seconds: float):
         self._close_waves()
         frame = max(0, int(seconds * self.rate))
+        self.read_position = max(0.0, float(seconds or 0.0))
         for stem, path in self.normalized_paths.items():
             try:
                 wf = wave.open(path, "rb")
@@ -672,6 +932,8 @@ class StemStreamMixer:
         self.stop(keep_config=True)
         self._ensure_mixer()
         self.position = max(0.0, float(seconds or 0.0))
+        self.play_start_position = self.position
+        self.play_wall_time = None
         self.finished = False
         self.playing = True
         self._open_waves_at(self.position)
@@ -684,6 +946,7 @@ class StemStreamMixer:
         try:
             self._sound_refs = []
             self.channel.play(first)
+            self.play_wall_time = time.perf_counter()
             self._keep_sound_ref(first)
 
             next_chunk = self._build_chunk(state_provider)
@@ -708,11 +971,14 @@ class StemStreamMixer:
         except Exception:
             pass
         self.position = max(0.0, float(seconds or 0.0))
+        self.play_start_position = self.position
+        self.play_wall_time = None
         self._open_waves_at(self.position)
         first = self._build_chunk(state_provider)
         if first and self.channel:
             self._sound_refs = []
             self.channel.play(first)
+            self.play_wall_time = time.perf_counter()
             self._keep_sound_ref(first)
 
             next_chunk = self._build_chunk(state_provider)
@@ -726,6 +992,7 @@ class StemStreamMixer:
     def stop(self, keep_config: bool = False):
         self.playing = False
         self.finished = False
+        self.play_wall_time = None
         try:
             if self.channel:
                 self.channel.stop()
@@ -818,7 +1085,7 @@ class StemStreamMixer:
                 value = -32768
             out.append(value)
 
-        self.position += self.CHUNK_MS / 1000.0
+        self.read_position += self.CHUNK_MS / 1000.0
         try:
             return pygame.mixer.Sound(buffer=out.tobytes())
         except Exception as exc:
@@ -868,7 +1135,7 @@ class StemStreamMixer:
             self.finished = True
             return None
 
-        self.position += self.CHUNK_MS / 1000.0
+        self.read_position += self.CHUNK_MS / 1000.0
         try:
             pcm = np.clip(mixed, -32768, 32767).astype("<i2", copy=False).tobytes()
             return pygame.mixer.Sound(buffer=pcm)
@@ -881,6 +1148,10 @@ class StemStreamMixer:
     def tick(self, state_provider) -> bool:
         if not self.playing or self.finished or not self.channel:
             return False
+
+        if self.play_wall_time is not None:
+            elapsed = max(0.0, time.perf_counter() - self.play_wall_time - self.output_latency_seconds)
+            self.position = self.play_start_position + elapsed
 
         try:
             if self.channel.get_queue() is None:
@@ -926,6 +1197,11 @@ class StemResultsPanel(ctk.CTkFrame):
         self._audio_prepare_ready = False
         self._audio_prepare_autoplay = False
         self._audio_prepare_token = 0
+        self._export_running = False
+        self._last_time_label_text = None
+        self._mix_state_snapshot: dict[str, dict] = {}
+        self._mix_apply_after_id = None
+        self._last_logged_mix_state = None
         self._build_empty()
 
     def _build_empty(self):
@@ -1025,13 +1301,13 @@ class StemResultsPanel(ctk.CTkFrame):
 
     def show_results(self, stems: list[str], output_dir: str | None = None, duration: float | None = None):
         self.stop()
-        if hasattr(self, "_clear_playhead_bridges"):
-            self._clear_playhead_bridges()
         for child in self.winfo_children():
             child.destroy()
         self.rows.clear()
+        self._mix_state_snapshot = {}
         self.output_dir = output_dir
         self.position = 0.0
+        self._last_time_label_text = None
         self._audio_prepare_running = False
         self._audio_prepare_ready = False
         self._audio_prepare_autoplay = False
@@ -1086,8 +1362,52 @@ class StemResultsPanel(ctk.CTkFrame):
         )
         self.audio_status_label.pack(side="left", padx=(10, 0))
 
+        self.export_mix_button = ctk.CTkButton(
+            header,
+            text="Exportar mezcla",
+            width=135,
+            height=30,
+            command=self.export_mix,
+            state="normal" if self._using_real_waveforms else "disabled",
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["bg"],
+            corner_radius=12,
+            font=FONTS["button"],
+        )
+        self.export_mix_button.pack(side="right", padx=(10, 0))
+
         if output_dir:
             ctk.CTkButton(header, text="Abrir carpeta", width=120, height=30, command=lambda: open_folder(output_dir), fg_color=COLORS["card_2"], hover_color=COLORS["card_hover"], text_color=COLORS["text"], corner_radius=12, font=FONTS["button"]).pack(side="right")
+
+        preset_row = ctk.CTkFrame(self, fg_color="transparent")
+        preset_row.pack(fill="x", pady=(2, 6))
+
+        ctk.CTkLabel(
+            preset_row,
+            text="Presets:",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        ).pack(side="left", padx=(0, 8))
+
+        for label, preset in (
+            ("Full mix", "full"),
+            ("Instrumental", "instrumental"),
+            ("Acapella", "acapella"),
+            ("Drums + Bass", "drums_bass"),
+        ):
+            ctk.CTkButton(
+                preset_row,
+                text=label,
+                width=110,
+                height=28,
+                command=lambda p=preset: self.apply_mix_preset(p),
+                fg_color=COLORS["card_2"],
+                hover_color=COLORS["card_hover"],
+                text_color=COLORS["text"],
+                corner_radius=10,
+                font=FONTS["button"],
+            ).pack(side="left", padx=(0, 8))
 
         transport = ctk.CTkFrame(self, fg_color="transparent", height=46)
         transport.pack(fill="x", pady=(0, 0))
@@ -1175,15 +1495,19 @@ class StemResultsPanel(ctk.CTkFrame):
                 StemRowState(name=stem, file_path=stem_paths.get(stem)),
                 on_change=self._on_row_change,
             )
+            row.waveform.set_viewport(
+                duration=self.duration,
+                view_start=0.0,
+                view_duration=self.duration,
+            )
             row.pack(fill="x", pady=(0, 4))
             self.rows.append(row)
 
         # v36.10.5:
         # Volvemos al enfoque estable: una línea por timeline y una línea por cada pista.
         # Todas usan el mismo ratio, así quedan sincronizadas sin overlays globales.
-        self.playhead_bridges: list[ctk.CTkFrame] = []
-
         self._set_transport_visual(False)
+        self._update_mix_state_snapshot()
         self._refresh_all_rows()
         self._start_audio_prepare()
 
@@ -1194,6 +1518,9 @@ class StemResultsPanel(ctk.CTkFrame):
             self.play()
 
     def _stem_audio_state(self) -> dict[str, dict]:
+        return self._mix_state_snapshot
+
+    def _update_mix_state_snapshot(self):
         any_solo = any(r.state.solo for r in self.rows)
         state = {}
         for row in self.rows:
@@ -1204,7 +1531,158 @@ class StemResultsPanel(ctk.CTkFrame):
                 "audible": audible,
                 "volume": max(0.0, min(1.0, float(row.state.volume))),
             }
+        self._mix_state_snapshot = state
         return state
+
+    def apply_mix_preset(self, preset: str):
+        names = {row.state.name.lower(): row for row in self.rows}
+
+        for row in self.rows:
+            row.apply_mix_state(muted=False, solo=False, volume=1.0)
+
+        if preset == "instrumental":
+            for row in self.rows:
+                if row.state.name.lower() == "vocals":
+                    row.apply_mix_state(muted=True, solo=False)
+        elif preset == "acapella":
+            if "vocals" in names:
+                names["vocals"].apply_mix_state(muted=False, solo=True)
+            else:
+                self.log_callback("[STEMS] Preset Acapella: no hay stem vocals.")
+        elif preset == "drums_bass":
+            targets = {"drums", "bass"}
+            found = False
+            for row in self.rows:
+                if row.state.name.lower() in targets:
+                    row.apply_mix_state(muted=False, solo=True)
+                    found = True
+            if not found:
+                self.log_callback("[STEMS] Preset Drums + Bass: no hay stems drums/bass.")
+
+        self._update_mix_state_snapshot()
+        self._refresh_all_rows()
+        self._apply_audio_state_now()
+        self.log_callback(f"[STEMS] Preset aplicado: {preset}")
+
+    def _exportable_rows(self):
+        any_solo = any(row.state.solo for row in self.rows)
+        selected = []
+        for row in self.rows:
+            path = row.state.file_path
+            if not path or not Path(path).exists():
+                continue
+            audible = row.state.solo if any_solo else not row.state.muted
+            if row.state.muted:
+                audible = False
+            volume = max(0.0, min(1.0, float(row.state.volume)))
+            if audible and volume > 0.001:
+                selected.append((row.state.name, path, volume))
+        return selected
+
+    def export_mix(self):
+        if self._export_running:
+            return
+
+        rows = self._exportable_rows()
+        if not rows:
+            self._set_audio_status("Export: sin stems audibles", color=COLORS["error"])
+            self.log_callback("[STEMS_EXPORT] No hay stems audibles para exportar.")
+            return
+
+        default_dir = self.output_dir or str(Path.home())
+        default_name = "stem_mix.wav"
+        if self.output_dir:
+            default_name = f"{Path(self.output_dir).name}_mix.wav"
+
+        output_path = filedialog.asksaveasfilename(
+            title="Exportar mezcla de stems",
+            initialdir=default_dir,
+            initialfile=default_name,
+            defaultextension=".wav",
+            filetypes=[
+                ("WAV sin perdida", "*.wav"),
+                ("MP3", "*.mp3"),
+            ],
+        )
+        if not output_path:
+            return
+        if not Path(output_path).suffix:
+            output_path = f"{output_path}.wav"
+
+        self._export_running = True
+        self.export_mix_button.configure(state="disabled", text="Exportando...")
+        self._set_audio_status("Export: mezclando...")
+        self.log_callback(
+            "[STEMS_EXPORT] Exportando mezcla: "
+            + ", ".join(f"{name}@{int(volume * 100)}%" for name, _path, volume in rows)
+        )
+        threading.Thread(
+            target=self._export_mix_worker,
+            args=(rows, output_path),
+            daemon=True,
+        ).start()
+
+    def _export_mix_worker(self, rows, output_path: str):
+        try:
+            cmd = self._build_export_command(rows, output_path)
+            completed = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            if completed.returncode != 0 or not Path(output_path).exists():
+                error = (completed.stderr or completed.stdout or "FFmpeg no genero el archivo.").strip()
+                raise RuntimeError(error[-600:] if error else "FFmpeg no genero el archivo.")
+            self.after(0, lambda p=output_path: self._export_mix_finished(p))
+        except Exception as exc:
+            message = str(exc)
+            self.after(0, lambda m=message: self._export_mix_failed(m))
+
+    def _build_export_command(self, rows, output_path: str) -> list[str]:
+        cmd = [get_ffmpeg_executable(), "-y"]
+        for _name, path, _volume in rows:
+            cmd.extend(["-i", str(path)])
+
+        filter_parts = []
+        labels = []
+        for index, (name, _path, volume) in enumerate(rows):
+            label = f"a{index}"
+            safe_volume = max(0.0, min(1.0, float(volume)))
+            filter_parts.append(f"[{index}:a]volume={safe_volume:.4f}[{label}]")
+            labels.append(f"[{label}]")
+
+        if len(labels) == 1:
+            filter_parts.append(f"{labels[0]}alimiter=limit=0.98[out]")
+        else:
+            filter_parts.append(
+                f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,"
+                "alimiter=limit=0.98[out]"
+            )
+
+        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[out]"])
+        suffix = Path(output_path).suffix.lower()
+        if suffix == ".mp3":
+            cmd.extend(["-codec:a", "libmp3lame", "-q:a", "2"])
+        else:
+            cmd.extend(["-codec:a", "pcm_s16le"])
+        cmd.append(str(output_path))
+        return cmd
+
+    def _export_mix_finished(self, output_path: str):
+        self._export_running = False
+        if hasattr(self, "export_mix_button"):
+            self.export_mix_button.configure(state="normal", text="Exportar mezcla")
+        self._set_audio_status("Export: listo", color=COLORS["accent"])
+        self.log_callback(f"[STEMS_EXPORT] Mezcla exportada: {output_path}")
+
+    def _export_mix_failed(self, message: str):
+        self._export_running = False
+        if hasattr(self, "export_mix_button"):
+            self.export_mix_button.configure(state="normal", text="Exportar mezcla")
+        self._set_audio_status("Export: error", color=COLORS["error"])
+        self.log_callback(f"[STEMS_EXPORT] Error exportando mezcla: {message}")
 
     def play(self):
         # Si hay player/editor sonando, se paran antes de que el mixer tome foco.
@@ -1237,6 +1715,13 @@ class StemResultsPanel(ctk.CTkFrame):
 
     def pause(self):
         self.is_playing = False
+        self._cancel_pending_mix_apply()
+        if self._tick_after_id:
+            try:
+                self.after_cancel(self._tick_after_id)
+            except Exception:
+                pass
+            self._tick_after_id = None
         try:
             self.audio_engine.pause()
         except Exception:
@@ -1264,6 +1749,7 @@ class StemResultsPanel(ctk.CTkFrame):
         self.is_playing = False
         self.position = 0.0
         self._last_tick = None
+        self._cancel_pending_mix_apply()
         try:
             self.audio_engine.stop(keep_config=True)
         except Exception:
@@ -1287,7 +1773,7 @@ class StemResultsPanel(ctk.CTkFrame):
         if not self.is_playing:
             return
         self._tick()
-        self._tick_after_id = self.after(60, self._schedule_tick)
+        self._tick_after_id = self.after(30, self._schedule_tick)
 
     def _tick(self):
         now = time.perf_counter()
@@ -1329,24 +1815,6 @@ class StemResultsPanel(ctk.CTkFrame):
                 pass
         self._refresh_all_rows()
 
-    def _clear_playhead_bridges(self):
-        for bridge in getattr(self, "playhead_bridges", []):
-            try:
-                bridge.destroy()
-            except Exception:
-                pass
-        self.playhead_bridges = []
-
-    def _update_global_playhead(self, ratio: float):
-        # v36.10.5:
-        # Desactivado. La línea global no quedaba visualmente bien.
-        # Usamos una línea por pista + una en timeline, todas sincronizadas.
-        for bridge in getattr(self, "playhead_bridges", []):
-            try:
-                bridge.place_forget()
-            except Exception:
-                pass
-
     def _refresh_all_rows(self):
         duration = getattr(self, "duration", self.DEMO_DURATION)
         ratio = max(0.0, min(1.0, self.position / duration)) if duration else 0.0
@@ -1359,15 +1827,61 @@ class StemResultsPanel(ctk.CTkFrame):
                 except Exception:
                     pass
         if hasattr(self, 'time_label'):
-            self.time_label.configure(text=f"{format_time(self.position)} / {format_time(duration)}")
+            time_text = f"{format_time(self.position)} / {format_time(duration)}"
+            if time_text != self._last_time_label_text:
+                self.time_label.configure(text=time_text)
+                self._last_time_label_text = time_text
         any_solo = any(r.state.solo for r in self.rows)
         for row in self.rows:
-            row.update_audible_state(any_solo, ratio)
+            row.update_audible_state(
+                any_solo,
+                ratio,
+                position=self.position,
+            )
 
     def _on_row_change(self, reason: str = 'button'):
-        self._refresh_all_rows()
+        self._update_mix_state_snapshot()
         if reason == 'volume':
+            self._schedule_audio_state_apply(delay_ms=45, seek=False)
             return
+        self._refresh_all_rows()
+        self._schedule_audio_state_apply(delay_ms=1, seek=True)
         solos = [row.state.name for row in self.rows if row.state.solo]
         muted = [row.state.name for row in self.rows if row.state.muted]
-        self.log_callback(f"[STEMS] Mixer visual actualizado solo={solos or '-'} mute={muted or '-'}")
+        log_state = (tuple(solos), tuple(muted))
+        if log_state != self._last_logged_mix_state:
+            self._last_logged_mix_state = log_state
+            self.log_callback(f"[STEMS] Mixer visual actualizado solo={solos or '-'} mute={muted or '-'}")
+
+    def _cancel_pending_mix_apply(self):
+        if not self._mix_apply_after_id:
+            return
+        try:
+            self.after_cancel(self._mix_apply_after_id)
+        except Exception:
+            pass
+        self._mix_apply_after_id = None
+
+    def _schedule_audio_state_apply(self, *, delay_ms: int = 1, seek: bool = True):
+        try:
+            if self._mix_apply_after_id:
+                self.after_cancel(self._mix_apply_after_id)
+        except Exception:
+            pass
+        self._mix_apply_after_id = self.after(
+            max(1, int(delay_ms)),
+            lambda s=bool(seek): self._apply_audio_state_now(seek=s),
+        )
+
+    def _apply_audio_state_now(self, *, seek: bool = True):
+        self._mix_apply_after_id = None
+        if not self.is_playing:
+            return
+        if not seek:
+            return
+        try:
+            output_latency = float(getattr(self.audio_engine, "output_latency_seconds", 0.0) or 0.0)
+            target_position = min(self.duration, self.position + output_latency)
+            self.audio_engine.seek(target_position, self._stem_audio_state)
+        except Exception:
+            pass

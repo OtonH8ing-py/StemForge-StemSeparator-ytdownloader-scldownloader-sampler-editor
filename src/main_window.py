@@ -38,7 +38,7 @@ from .components.icon_button import IconButton
 from .components.stem_separator_panel import StemSeparatorPanel
 from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
 from .perf_logger import now_perf, perf_log
-from .app_cache import get_cached_analysis, set_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav, get_cache_root_for_manager
+from .app_cache import get_cached_analysis, set_cached_analysis, delete_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav, get_cache_root_for_manager
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
 from .tool_manager import build_default_tool_registry
 from .audio_session import AudioSessionManager
@@ -81,6 +81,8 @@ class DownloaderApp(ctk.CTk):
         self.analysis_pending_file = None
         self.analysis_debounce_after_id = None
         self.analysis_pending_queue_file = None
+        self.batch_analysis_running = False
+        self.batch_analysis_stop_requested = False
         self._last_download_progress_ui = 0.0
         self._last_download_progress_value = -1.0
 
@@ -474,6 +476,20 @@ class DownloaderApp(ctk.CTk):
             font=FONTS["button"],
         )
 
+        self.reanalyze_library_button = ctk.CTkButton(
+            self.analysis_header_row,
+            text="Reanalizar lista",
+            command=self.reanalyze_library_once,
+            width=140,
+            height=34,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=14,
+            font=FONTS["button"],
+        )
+        self.reanalyze_library_button.pack(side="right")
+
         self.analysis_note_label = ctk.CTkLabel(
             body,
             text="Automático: analiza en segundo plano con audio ligero y guarda caché.",
@@ -515,7 +531,8 @@ class DownloaderApp(ctk.CTk):
             log_callback=self.log,
             on_export=self.on_editor_export,
             get_default_export_folder=lambda: self.output_folder,
-            get_library_files=lambda: list(self.player.library_files) if hasattr(self, 'player') else []
+            get_library_files=lambda: list(self.player.library_files) if hasattr(self, 'player') else [],
+            on_track_loaded_for_analysis=self.on_editor_track_loaded_for_analysis,
         )
         self.track_editor.pack(fill="x", padx=8, pady=(0, 12))
 
@@ -893,6 +910,111 @@ class DownloaderApp(ctk.CTk):
         self.current_player_file = file_path
         self.prepare_analysis_for_track(file_path)
 
+    def on_editor_track_loaded_for_analysis(self, file_path: str):
+        if not file_path or not os.path.exists(file_path):
+            return
+        self.current_player_file = file_path
+        self.prepare_analysis_for_track(file_path)
+
+    def reanalyze_library_once(self):
+        if self.batch_analysis_running:
+            self.log("Ya hay un reanalisis de lista en marcha.")
+            return
+
+        files = []
+        try:
+            files.extend(list(self.player.library_files) if hasattr(self, "player") else [])
+        except Exception:
+            pass
+
+        try:
+            editor_file = getattr(self.track_editor, "original_file", None) if hasattr(self, "track_editor") else None
+            if editor_file:
+                files.append(editor_file)
+        except Exception:
+            pass
+
+        valid_ext = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".webm", ".mp4")
+        try:
+            if self.output_folder and os.path.isdir(self.output_folder):
+                for name in os.listdir(self.output_folder):
+                    path = os.path.join(self.output_folder, name)
+                    if os.path.isfile(path) and name.lower().endswith(valid_ext):
+                        files.append(path)
+        except Exception:
+            pass
+
+        unique_files = []
+        seen = set()
+        for path in files:
+            try:
+                full = os.path.abspath(path)
+            except Exception:
+                continue
+            if full in seen or not os.path.exists(full):
+                continue
+            seen.add(full)
+            unique_files.append(full)
+
+        if not unique_files:
+            self.log("No hay canciones en la lista/carpeta para reanalizar.")
+            return
+
+        self.batch_analysis_running = True
+        self.batch_analysis_stop_requested = False
+        self.analysis_spinner.start()
+        try:
+            self.reanalyze_library_button.configure(state="disabled", text="Reanalizando...")
+        except Exception:
+            pass
+        self.log(f"Reanalisis completo solicitado: {len(unique_files)} pistas.")
+
+        thread = threading.Thread(
+            target=self.reanalyze_library_thread,
+            args=(unique_files,),
+            daemon=True,
+        )
+        thread.start()
+
+    def reanalyze_library_thread(self, files: list[str]):
+        total = len(files)
+        for index, file_path in enumerate(files, start=1):
+            if self.batch_analysis_stop_requested:
+                break
+            try:
+                delete_cached_analysis(file_path)
+                bpm, key_name, camelot = self.analyze_audio_file_safely(file_path)
+                set_cached_analysis(file_path, bpm, key_name, camelot)
+                self.after(
+                    0,
+                    lambda p=file_path, b=bpm, k=key_name, c=camelot, i=index, t=total:
+                    self._reanalyze_library_progress(p, b, k, c, i, t)
+                )
+            except Exception as e:
+                msg = str(e)
+                log_exception(f"[ANALYZER] batch failed file={file_path}", e)
+                self.after(
+                    0,
+                    lambda p=file_path, m=msg, i=index, t=total:
+                    self.log(f"Reanalisis {i}/{t} fallido: {os.path.basename(p)} -> {m}")
+                )
+
+        self.after(0, self._reanalyze_library_finished)
+
+    def _reanalyze_library_progress(self, file_path: str, bpm, key_name, camelot, index: int, total: int):
+        self.log(f"Reanalisis {index}/{total}: {os.path.basename(file_path)} | BPM {bpm} | {key_name} | {camelot}")
+        if self.current_player_file and os.path.abspath(self.current_player_file) == os.path.abspath(file_path):
+            self.set_analysis_result(bpm, key_name, camelot)
+
+    def _reanalyze_library_finished(self):
+        self.batch_analysis_running = False
+        self.analysis_spinner.stop()
+        try:
+            self.reanalyze_library_button.configure(state="normal", text="Reanalizar lista")
+        except Exception:
+            pass
+        self.log("Reanalisis de lista terminado.")
+
     def prepare_analysis_for_track(self, file_path: str):
         """
         v33.9: análisis automático real.
@@ -1017,8 +1139,12 @@ class DownloaderApp(ctk.CTk):
             f"generated={generated} duration={duration:.2f}s"
         )
 
-        bpm, key_name, camelot = self.analyzer.analyze_audio(analysis_wav)
-        return bpm, key_name, camelot
+        result = self.analyzer.analyze_audio_detailed(analysis_wav)
+        log_to_file(
+            f"[ANALYZER] detailed bpm={result['bpm']} "
+            f"beats={result.get('beat_count', 0)} confidence={result.get('confidence', 0.0)}"
+        )
+        return result["bpm"], result["key"], result["camelot"]
 
     def analysis_thread(self, file_path: str, job_id: int):
         try:

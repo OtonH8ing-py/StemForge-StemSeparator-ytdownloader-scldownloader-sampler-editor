@@ -12,8 +12,6 @@ from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
 from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
 from ..perf_logger import now_perf, perf_log
-from ..app_cache import get_audio_duration_fast
-from ..editor_services.waveform_service import build_waveform_values
 from ..editor_services.export_service import EXPORT_FORMATS, get_export_settings as service_get_export_settings, get_unique_path as service_get_unique_path, build_cut_output_path
 from ..editor_services.audio_focus_service import EditorAudioFocus
 from ..editor_services.canvas_layers import EditorCanvasLayers
@@ -53,6 +51,7 @@ class TrackEditor(SectionCard):
         on_export=None,
         get_default_export_folder=None,
         get_library_files=None,
+        on_track_loaded_for_analysis=None,
     ):
         super().__init__(
             parent,
@@ -72,6 +71,7 @@ class TrackEditor(SectionCard):
         self.on_export = on_export or (lambda path: None)
         self.get_default_export_folder = get_default_export_folder or (lambda: None)
         self.get_library_files = get_library_files or (lambda: [])
+        self.on_track_loaded_for_analysis = on_track_loaded_for_analysis or (lambda path: None)
         self.export_folder = None
         self.load_token = None
         self.is_loading = False
@@ -89,6 +89,13 @@ class TrackEditor(SectionCard):
         self.start_time = 0.0
         self.end_time = 0.0
         self.position = 0.0
+        self.view_start = 0.0
+        self.view_duration = 0.0
+        self.follow_playback = True
+        self.panning = False
+        self.pan_start_x = 0
+        self.pan_start_view = 0.0
+        self.waveform_color_mode = "rgb"
 
         self.is_loaded = False
         self.is_playing = False
@@ -117,6 +124,7 @@ class TrackEditor(SectionCard):
         self._last_hover_draw_x = None
 
         self.waveform_values = []
+        self.colored_waveform_values = []
 
         self.canvas_width = 900
         self.canvas_height = 150
@@ -133,6 +141,7 @@ class TrackEditor(SectionCard):
         self._editor_pause_icon_ref = self._get_icon("pause", size=EDITOR_ICON_SIZE, variant="black")
         self._last_selector_signature = None
         self._selector_refresh_after_id = None
+        self._viewport_redraw_after_id = None
         self._build_editor_ui()
         self.canvas_layers = EditorCanvasLayers(self)
 
@@ -270,6 +279,159 @@ class TrackEditor(SectionCard):
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
         self.canvas.bind("<Motion>", self.on_canvas_motion)
         self.canvas.bind("<Leave>", self.on_canvas_leave)
+        self.canvas.bind("<MouseWheel>", self.on_canvas_mousewheel)
+        self.canvas.bind("<Button-2>", self.on_pan_start)
+        self.canvas.bind("<B2-Motion>", self.on_pan_drag)
+        self.canvas.bind("<ButtonRelease-2>", self.on_pan_release)
+        self.canvas.bind("<Button-3>", self.on_pan_start)
+        self.canvas.bind("<B3-Motion>", self.on_pan_drag)
+        self.canvas.bind("<ButtonRelease-3>", self.on_pan_release)
+
+        self.zoom_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
+        self.zoom_row.pack(fill="x", padx=14, pady=(0, 6))
+
+        ctk.CTkLabel(
+            self.zoom_row,
+            text="Zoom:",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        ).pack(side="left", padx=(0, 8))
+
+        self.zoom_out_button = ctk.CTkButton(
+            self.zoom_row,
+            text="-",
+            command=self.zoom_out,
+            width=36,
+            height=28,
+            state="disabled",
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["button"],
+        )
+        self.zoom_out_button.pack(side="left", padx=(0, 8))
+
+        self.zoom_in_button = ctk.CTkButton(
+            self.zoom_row,
+            text="+",
+            command=self.zoom_in,
+            width=36,
+            height=28,
+            state="disabled",
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["button"],
+        )
+        self.zoom_in_button.pack(side="left", padx=(0, 8))
+
+        self.zoom_fit_button = ctk.CTkButton(
+            self.zoom_row,
+            text="Fit",
+            command=self.zoom_fit,
+            width=54,
+            height=28,
+            state="disabled",
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["button"],
+        )
+        self.zoom_fit_button.pack(side="left", padx=(0, 12))
+
+        self.follow_var = tk.BooleanVar(value=True)
+        self.follow_checkbox = ctk.CTkCheckBox(
+            self.zoom_row,
+            text="Follow",
+            variable=self.follow_var,
+            command=self.on_follow_toggle,
+            width=80,
+            checkbox_width=18,
+            checkbox_height=18,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["text"],
+            font=FONTS["small"],
+        )
+        self.follow_checkbox.pack(side="left")
+
+        self.zoom_hint_label = ctk.CTkLabel(
+            self.zoom_row,
+            text="Ctrl+rueda: zoom cursor · Shift+rueda / botón derecho: mover",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        )
+        self.zoom_hint_label.pack(side="right")
+
+        self.waveform_mode_var = tk.StringVar(value="RGB")
+        self.grid_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
+        ctk.CTkButton(
+            self.grid_row,
+            text="Beat aquí",
+            command=lambda: None,
+            width=82,
+            height=28,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["small"],
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            self.grid_row,
+            text="1.1 aquí",
+            command=lambda: None,
+            width=72,
+            height=28,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["small"],
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            self.grid_row,
+            text="Auto",
+            command=lambda: None,
+            width=56,
+            height=28,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["small"],
+        ).pack(side="left", padx=(0, 6))
+
+        self.grid_row.pack_forget()
+        self.waveform_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
+        self.waveform_row.pack(fill="x", padx=14, pady=(0, 6))
+        ctk.CTkLabel(
+            self.waveform_row,
+            text="Onda",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        ).pack(side="left", padx=(0, 6))
+        self.waveform_mode_menu = ctk.CTkOptionMenu(
+            self.waveform_row,
+            values=["RGB", "Blue"],
+            variable=self.waveform_mode_var,
+            command=self.on_waveform_mode_change,
+            width=74,
+            height=28,
+            fg_color=COLORS["card_2"],
+            button_color=COLORS["card_2"],
+            button_hover_color=COLORS["card_hover"],
+            dropdown_fg_color=COLORS["card_2"],
+            dropdown_hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            font=FONTS["small"],
+        )
+        self.waveform_mode_menu.pack(side="left", padx=(0, 10))
 
         self.info_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.info_row.pack(fill="x", padx=14, pady=(0, 6))
@@ -639,10 +801,15 @@ class TrackEditor(SectionCard):
         self.original_file = file_path
         self.is_loading = True
         self.loading_file = file_path
+        try:
+            self.on_track_loaded_for_analysis(file_path)
+        except Exception:
+            pass
         self.file_label.configure(text=os.path.basename(file_path))
         self.track_selector_var.set(self.selector_display_name(file_path))
         self.status_label.configure(text="Preparando editor en segundo plano...")
         self.waveform_values = []
+        self.colored_waveform_values = []
         self.draw_editor_bar()
 
         # No llamamos a disable_controls() aquí.
@@ -655,6 +822,9 @@ class TrackEditor(SectionCard):
         self.mark_start_button.configure(state="disabled")
         self.mark_end_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
+        self.zoom_in_button.configure(state="disabled")
+        self.zoom_out_button.configure(state="disabled")
+        self.zoom_fit_button.configure(state="disabled")
         self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
 
         token = uuid.uuid4().hex
@@ -693,11 +863,12 @@ class TrackEditor(SectionCard):
         self.preview_file = result.preview_wav
         self.duration = result.duration
         self.waveform_values = result.waveform_values or []
-
+        self.colored_waveform_values = result.colored_waveform_values or []
         self.start_time = 0.0
         self.end_time = self.duration
         self.position = self.start_time
         self.play_start_offset = self.start_time
+        self.set_viewport(0.0, self.duration, redraw=False)
 
         self.is_loaded = True
         self.is_playing = False
@@ -736,12 +907,6 @@ class TrackEditor(SectionCard):
         self.status_label.configure(text=f"Error cargando editor: {message}")
         self.disable_controls()
 
-    def build_waveform(self, audio_path: str):
-        """
-        Compatibilidad: la lógica real vive en editor_services.waveform_service.
-        """
-        return build_waveform_values(audio_path)
-
     def enable_controls(self):
         self.set_editor_play_visual(False, state="normal")
         self.back_button.configure(state="normal")
@@ -749,6 +914,9 @@ class TrackEditor(SectionCard):
         self.mark_start_button.configure(state="normal")
         self.mark_end_button.configure(state="normal")
         self.export_button.configure(state="normal")
+        self.zoom_in_button.configure(state="normal")
+        self.zoom_out_button.configure(state="normal")
+        self.zoom_fit_button.configure(state="normal")
 
     def disable_controls(self):
         if self.has_audio_focus:
@@ -761,6 +929,9 @@ class TrackEditor(SectionCard):
         self.mark_start_button.configure(state="disabled")
         self.mark_end_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
+        self.zoom_in_button.configure(state="disabled")
+        self.zoom_out_button.configure(state="disabled")
+        self.zoom_fit_button.configure(state="disabled")
         self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
         self.draw_editor_bar()
 
@@ -773,7 +944,8 @@ class TrackEditor(SectionCard):
             return self.bar_left
 
         seconds = max(0, min(self.duration, seconds))
-        ratio = seconds / self.duration
+        view_duration = self.view_duration if self.view_duration > 0 else self.duration
+        ratio = (seconds - self.view_start) / view_duration
 
         return self.bar_left + ratio * (self.bar_right - self.bar_left)
 
@@ -784,11 +956,154 @@ class TrackEditor(SectionCard):
         x = max(self.bar_left, min(self.bar_right, x))
         ratio = (x - self.bar_left) / (self.bar_right - self.bar_left)
 
-        return ratio * self.duration
+        view_duration = self.view_duration if self.view_duration > 0 else self.duration
+        return max(0.0, min(self.duration, self.view_start + ratio * view_duration))
 
     @staticmethod
     def format_time_for_canvas(seconds: float) -> str:
         return format_time(seconds)
+
+    def set_viewport(self, start: float, duration: float, *, redraw: bool = True):
+        if self.duration <= 0:
+            self.view_start = 0.0
+            self.view_duration = 0.0
+            return
+
+        min_view = min(self.duration, 1.0)
+        duration = max(min_view, min(self.duration, float(duration or self.duration)))
+        start = max(0.0, min(self.duration - duration, float(start or 0.0)))
+        changed = abs(start - self.view_start) > 0.001 or abs(duration - self.view_duration) > 0.001
+        self.view_start = start
+        self.view_duration = duration
+        if changed and redraw:
+            self.draw_editor_bar()
+
+    def schedule_viewport_redraw(self, delay_ms: int = 16):
+        try:
+            if self._viewport_redraw_after_id:
+                self.after_cancel(self._viewport_redraw_after_id)
+        except Exception:
+            pass
+        self._viewport_redraw_after_id = self.after(delay_ms, self._run_scheduled_viewport_redraw)
+
+    def _run_scheduled_viewport_redraw(self):
+        self._viewport_redraw_after_id = None
+        self.draw_editor_bar()
+
+    def ensure_time_visible(self, seconds: float, *, margin_ratio: float = 0.18):
+        if self.duration <= 0 or self.view_duration <= 0 or self.view_duration >= self.duration:
+            return
+
+        margin = self.view_duration * margin_ratio
+        view_end = self.view_start + self.view_duration
+        new_start = self.view_start
+
+        if seconds < self.view_start + margin:
+            new_start = seconds - margin
+        elif seconds > view_end - margin:
+            new_start = seconds - self.view_duration + margin
+
+        if abs(new_start - self.view_start) > 0.001:
+            self.set_viewport(new_start, self.view_duration)
+
+    def zoom_at(self, factor: float, center_time: float | None = None):
+        if not self.is_loaded or self.duration <= 0:
+            return
+
+        if center_time is None:
+            center_time = self.position
+            if not (self.view_start <= center_time <= self.view_start + self.view_duration):
+                center_time = self.view_start + self.view_duration / 2
+
+        old_duration = self.view_duration if self.view_duration > 0 else self.duration
+        new_duration = old_duration * factor
+        local_ratio = (center_time - self.view_start) / old_duration if old_duration else 0.5
+        local_ratio = max(0.0, min(1.0, local_ratio))
+        new_start = center_time - local_ratio * new_duration
+        self.set_viewport(new_start, new_duration, redraw=False)
+        self.schedule_viewport_redraw()
+
+    def zoom_in(self):
+        self.zoom_at(0.6)
+
+    def zoom_out(self):
+        self.zoom_at(1.67)
+
+    def zoom_fit(self):
+        if not self.is_loaded:
+            return
+        self.set_viewport(0.0, self.duration, redraw=False)
+        self.schedule_viewport_redraw()
+
+    def scroll_view(self, delta_seconds: float):
+        if not self.is_loaded or self.view_duration >= self.duration:
+            return
+        self.set_viewport(self.view_start + delta_seconds, self.view_duration, redraw=False)
+        self.schedule_viewport_redraw()
+
+    def on_follow_toggle(self):
+        try:
+            self.follow_playback = bool(self.follow_var.get())
+        except Exception:
+            self.follow_playback = True
+
+    def on_waveform_mode_change(self, value=None):
+        label = (value or "").strip().lower()
+        self.waveform_color_mode = "blue" if label == "blue" else "rgb"
+        try:
+            self.waveform_mode_var.set("Blue" if self.waveform_color_mode == "blue" else "RGB")
+        except Exception:
+            pass
+        try:
+            self.canvas_layers.clear_image_cache()
+        except Exception:
+            pass
+        self.draw_editor_bar()
+
+    def on_canvas_mousewheel(self, event):
+        if not self.is_loaded:
+            return
+
+        delta = 1 if event.delta > 0 else -1
+        ctrl_pressed = bool(event.state & 0x0004)
+        shift_pressed = bool(event.state & 0x0001)
+
+        if ctrl_pressed:
+            center_time = self.x_to_time(event.x)
+            self.zoom_at(0.82 if delta > 0 else 1.22, center_time=center_time)
+            return "break"
+
+        if shift_pressed:
+            self.scroll_view((-delta) * self.view_duration * 0.12)
+            return "break"
+
+        return None
+
+    def on_pan_start(self, event):
+        if not self.is_loaded:
+            return
+        self.panning = True
+        self.pan_start_x = event.x
+        self.pan_start_view = self.view_start
+        try:
+            self.canvas.configure(cursor="fleur")
+        except Exception:
+            pass
+
+    def on_pan_drag(self, event):
+        if not self.is_loaded or not self.panning:
+            return
+        width = max(1, self.bar_right - self.bar_left)
+        delta_px = event.x - self.pan_start_x
+        delta_seconds = -(delta_px / width) * self.view_duration
+        self.set_viewport(self.pan_start_view + delta_seconds, self.view_duration)
+
+    def on_pan_release(self, _event):
+        self.panning = False
+        try:
+            self.canvas.configure(cursor="hand2")
+        except Exception:
+            pass
 
     def draw_editor_bar(self):
         if not hasattr(self, "canvas_layers"):
@@ -797,16 +1112,6 @@ class TrackEditor(SectionCard):
             self.canvas_layers.draw()
         except Exception as e:
             log_exception("[EDITOR] Error dibujando canvas", e)
-
-    def draw_waveform_segment(self, x1: float, x2: float, selected=False):
-        if not hasattr(self, "canvas_layers"):
-            return
-        self.canvas_layers.draw_waveform_segment(x1, x2, selected=selected)
-
-    def draw_handle(self, x: float, label: str):
-        if not hasattr(self, "canvas_layers"):
-            return
-        self.canvas_layers.draw_handle(x, label)
 
     def closest_handle(self, x: int):
         start_x = self.time_to_x(self.start_time)
@@ -840,6 +1145,7 @@ class TrackEditor(SectionCard):
         if self.is_loaded and self.dragging == "position":
             selected_time = self.x_to_time(event.x)
             self.position = max(self.start_time, min(selected_time, self.end_time))
+            self.ensure_time_visible(self.position)
 
             if self.is_playing:
                 self.play_from_position(self.position)
@@ -854,7 +1160,8 @@ class TrackEditor(SectionCard):
 
         # Evita redibujar toda la waveform con cada píxel de movimiento.
         # El tooltip sigue siendo fluido, pero sin machacar el canvas.
-        if self._last_hover_draw_x is not None and abs(event.x - self._last_hover_draw_x) < 4:
+        hover_threshold = 12 if self.view_duration and self.duration / self.view_duration >= 10 else 6
+        if self._last_hover_draw_x is not None and abs(event.x - self._last_hover_draw_x) < hover_threshold:
             return
 
         self._last_hover_draw_x = event.x
@@ -884,6 +1191,7 @@ class TrackEditor(SectionCard):
 
         else:
             self.position = max(self.start_time, min(selected_time, self.end_time))
+            self.ensure_time_visible(self.position)
 
             if seek_if_position and self.is_playing:
                 self.play_from_position(self.position)
@@ -921,6 +1229,10 @@ class TrackEditor(SectionCard):
 
             if self.is_playing:
                 self.update_current_position()
+                try:
+                    self.audio_focus.pause()
+                except Exception:
+                    pass
                 self.is_playing = False
                 self.is_paused = True
 
@@ -933,7 +1245,6 @@ class TrackEditor(SectionCard):
 
                 self.set_editor_play_visual(False)
                 self.draw_editor_bar()
-                self.editor_transport_action_after_id = self.after(1, self._pause_editor_audio_after_visual)
                 return
 
             seconds = self.position if self.is_paused else (self.position if self.position else self.start_time)
@@ -953,8 +1264,7 @@ class TrackEditor(SectionCard):
     def _pause_editor_audio_after_visual(self):
         self.editor_transport_action_after_id = None
         try:
-            if self.has_audio_focus:
-                pygame.mixer.music.pause()
+            self.audio_focus.pause()
         except Exception:
             pass
 
@@ -1011,8 +1321,9 @@ class TrackEditor(SectionCard):
             )
 
             self.position = seconds
-            self.play_start_offset = seconds
-            self.play_wall_time = time.time()
+            self.play_start_offset = self.audio_focus.play_start_offset
+            self.play_wall_time = self.audio_focus.play_wall_time
+            self.ensure_time_visible(self.position)
 
             self.is_playing = True
             self.is_paused = False
@@ -1051,9 +1362,7 @@ class TrackEditor(SectionCard):
         try:
             self.update_current_position()
 
-            # Solo pausamos pygame si el audio activo es del editor.
-            if self.has_audio_focus:
-                pygame.mixer.music.pause()
+            self.audio_focus.pause()
 
             self.is_playing = False
             self.is_paused = True
@@ -1145,8 +1454,6 @@ class TrackEditor(SectionCard):
 
     def update_current_position(self):
         if self.is_playing:
-            self.audio_focus.play_start_offset = self.play_start_offset
-            self.audio_focus.play_wall_time = self.play_wall_time
             self.position = self.audio_focus.current_position(self.end_time)
 
     def update_editor_loop(self):
@@ -1154,8 +1461,22 @@ class TrackEditor(SectionCard):
         if not self.is_loaded or not self.is_playing:
             return
 
+        old_view_start = self.view_start
+        old_view_duration = self.view_duration
+
         self.update_current_position()
-        self.draw_editor_bar()
+        if self.follow_playback:
+            self.ensure_time_visible(self.position)
+        viewport_changed = (
+            abs(old_view_start - self.view_start) > 0.001
+            or abs(old_view_duration - self.view_duration) > 0.001
+        )
+        if viewport_changed and not self._viewport_redraw_after_id:
+            self.draw_editor_bar()
+        elif hasattr(self, "canvas_layers"):
+            self.canvas_layers.update_playhead_overlay()
+        else:
+            self.draw_editor_bar()
 
         if self.position >= self.end_time:
             self.is_playing = False
@@ -1163,7 +1484,7 @@ class TrackEditor(SectionCard):
             self.position = self.start_time
 
             if self.has_audio_focus:
-                pygame.mixer.music.stop()
+                self.audio_focus.stop(release_focus=True)
 
             self.has_audio_focus = False
             try:
@@ -1178,7 +1499,7 @@ class TrackEditor(SectionCard):
             self.draw_editor_bar()
             return
 
-        self.editor_loop_after_id = self.after(100, self.update_editor_loop)
+        self.editor_loop_after_id = self.after(33, self.update_editor_loop)
 
     def skip_seconds(self, seconds: float):
         skip_start = now_perf()
@@ -1194,6 +1515,7 @@ class TrackEditor(SectionCard):
         if self.is_playing:
             self.play_from_position(new_position)
         else:
+            self.ensure_time_visible(new_position)
             self.draw_editor_bar()
 
         perf_log(
@@ -1375,7 +1697,3 @@ class TrackEditor(SectionCard):
                 f"Duración recorte: {format_time(selected_duration)}"
             )
         )
-
-    @staticmethod
-    def get_duration(audio_path: str) -> float:
-        return get_audio_duration_fast(audio_path)

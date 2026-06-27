@@ -1513,3 +1513,35 @@ Validado y ajustado:
   - restaura controles al completar, fallar o cancelar;
   - limpia `current_job_id`.
 - `StemStreamMixer.prepare()` evita reprocesar si el audio ya está preparado.
+
+
+## v36.13.0 - Waveform pro + zoom avanzado revisado
+
+Versión interna: `0.6.13.0-waveform-pro`.
+
+Cambios principales revisados:
+- Editor con zoom avanzado:
+  - botones `-`, `+`, `Fit`;
+  - Ctrl + rueda para zoom centrado en cursor;
+  - Shift + rueda y arrastre con botón derecho/central para pan horizontal;
+  - Follow playback mientras reproduce;
+  - seek, IN/OUT y tooltip respetan el viewport visible.
+- Mixer de stems con zoom sincronizado:
+  - timeline y waveforms comparten el mismo rango visible;
+  - seek dentro del tramo visible;
+  - playhead oculto si queda fuera del viewport.
+- Waveforms visuales mejoradas:
+  - análisis por bandas low/mid/high;
+  - render coloreado tipo herramienta DJ;
+  - caché de waveform coloreada;
+  - modo RGB/Blue en editor.
+- Stems:
+  - carga/detección de stems existentes;
+  - presets Full mix, Instrumental, Acapella, Drums + Bass;
+  - exportación de mezcla respetando solo/mute/volumen;
+  - preparación de audio en segundo plano;
+  - mezcla rápida con numpy si está disponible.
+- Build portable:
+  - `build_portable.ps1` actualizado para usar PyInstaller directamente.
+- Limpieza menor:
+  - corregidos textos mojibake `Beat aquí` y `1.1 aquí`.

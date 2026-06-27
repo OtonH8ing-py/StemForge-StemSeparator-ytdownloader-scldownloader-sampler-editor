@@ -9,8 +9,16 @@ from ..app_cache import (
     get_audio_duration_fast,
     load_waveform_cache,
     save_waveform_cache,
+    load_colored_waveform_cache,
+    save_colored_waveform_cache,
 )
 from .waveform_service import build_waveform_values
+from .colored_waveform_service import (
+    COLORED_WAVEFORM_VERSION,
+    build_colored_waveform_values,
+)
+
+EDITOR_COLORED_WAVEFORM_BARS = 4096
 
 
 @dataclass(slots=True)
@@ -19,9 +27,11 @@ class EditorLoadResult:
     preview_wav: str
     duration: float
     waveform_values: list[float]
+    colored_waveform_values: list[dict]
     elapsed: float
     generated_preview: bool
     waveform_generated: bool
+    colored_waveform_generated: bool
 
 
 class EditorLoadService:
@@ -46,18 +56,46 @@ class EditorLoadService:
 
         waveform_start = time.perf_counter()
         waveform_values = load_waveform_cache(file_path)
+        colored_waveform_values = load_colored_waveform_cache(
+            file_path,
+            bars=EDITOR_COLORED_WAVEFORM_BARS,
+            version=COLORED_WAVEFORM_VERSION,
+        )
         waveform_generated = False
+        colored_waveform_generated = False
 
-        if waveform_values is None:
+        if waveform_values is not None:
+            log_to_file(
+                f"[EDITOR] waveform cache hit in {time.perf_counter() - waveform_start:.2f}s"
+            )
+
+        colored_start = time.perf_counter()
+        if colored_waveform_values is None:
+            colored_waveform_values = build_colored_waveform_values(
+                preview_wav,
+                bars=EDITOR_COLORED_WAVEFORM_BARS,
+            )
+            save_colored_waveform_cache(
+                file_path,
+                colored_waveform_values,
+                bars=EDITOR_COLORED_WAVEFORM_BARS,
+                version=COLORED_WAVEFORM_VERSION,
+            )
+            colored_waveform_generated = True
+            log_to_file(
+                f"[EDITOR] colored waveform generated in {time.perf_counter() - colored_start:.2f}s"
+            )
+        else:
+            log_to_file(
+                f"[EDITOR] colored waveform cache hit in {time.perf_counter() - colored_start:.2f}s"
+            )
+
+        if waveform_values is None and not colored_waveform_values:
             waveform_values = build_waveform_values(preview_wav)
             save_waveform_cache(file_path, waveform_values)
             waveform_generated = True
             log_to_file(
-                f"[EDITOR] waveform generated in {time.perf_counter() - waveform_start:.2f}s"
-            )
-        else:
-            log_to_file(
-                f"[EDITOR] waveform cache hit in {time.perf_counter() - waveform_start:.2f}s"
+                f"[EDITOR] fallback waveform generated in {time.perf_counter() - waveform_start:.2f}s"
             )
 
         return EditorLoadResult(
@@ -65,7 +103,9 @@ class EditorLoadService:
             preview_wav=preview_wav,
             duration=duration,
             waveform_values=waveform_values or [],
+            colored_waveform_values=colored_waveform_values or [],
             elapsed=time.perf_counter() - start,
             generated_preview=generated_preview,
             waveform_generated=waveform_generated,
+            colored_waveform_generated=colored_waveform_generated,
         )

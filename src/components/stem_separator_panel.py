@@ -9,6 +9,7 @@ from ..theme import COLORS, FONTS
 from ..utils import open_folder
 from ..task_manager import TaskStatus
 from ..stem_separator import StemService
+from ..stem_separator.stem_paths import build_stem_output_dir
 from .stem_results_panel import StemResultsPanel
 
 
@@ -47,6 +48,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.current_job_id = None
         self.current_output_dir = None
+        self.existing_stems_dir = None
+        self.existing_stems = []
         self.demucs_check_running = False
 
         self.selected_audio_path = None
@@ -204,7 +207,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             dropdown_fg_color=COLORS["card_2"],
             dropdown_hover_color=COLORS["card_hover"],
             dropdown_text_color=COLORS["text"],
-            command=lambda _: self.update_model_info(),
+            command=self.on_model_change,
         )
         self.model_menu.pack(side="left")
 
@@ -250,6 +253,33 @@ class StemSeparatorPanel(ctk.CTkFrame):
             font=FONTS["button"],
         )
         self.open_button.pack(side="left", padx=(10, 0))
+
+        row_existing = ctk.CTkFrame(body, fg_color="transparent")
+        row_existing.pack(fill="x", pady=(0, 8))
+
+        self.existing_stems_label = ctk.CTkLabel(
+            row_existing,
+            text="Stems existentes: sin canción seleccionada",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            anchor="w",
+        )
+        self.existing_stems_label.pack(side="left", fill="x", expand=True)
+
+        self.load_existing_button = ctk.CTkButton(
+            row_existing,
+            text="Elegir carpeta de stems",
+            command=self.load_existing_stems,
+            width=180,
+            height=32,
+            state="normal",
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=12,
+            font=FONTS["button"],
+        )
+        self.load_existing_button.pack(side="right", padx=(10, 0))
 
         self.progress = ctk.CTkProgressBar(body, height=12, progress_color=COLORS["accent"])
         self.progress.pack(fill="x", pady=(4, 6))
@@ -310,6 +340,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.use_default_output_folder()
         self.update_model_info()
+        self.update_existing_stems_status()
 
     def activate_panel(self):
         """
@@ -323,6 +354,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.activated_once = True
 
         self.update_output_label()
+        self.update_existing_stems_status()
 
     def refresh_track_list(self, retry_if_empty: bool = False):
         files = []
@@ -393,9 +425,15 @@ class StemSeparatorPanel(ctk.CTkFrame):
         self.status_label.configure(text=f"Estado: canción fijada desde {source}")
         self.log_callback(f"[STEMS] Canción fijada ({source}): {Path(path).name}")
 
+        self.update_existing_stems_status()
+
+    def update_selected_existing_stems(self):
+        self.update_existing_stems_status()
+
     def use_default_output_folder(self):
         self.output_root = self.get_output_folder()
         self.update_output_label()
+        self.update_existing_stems_status()
 
     def choose_output_folder(self):
         folder = filedialog.askdirectory(
@@ -406,6 +444,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             return
         self.output_root = folder
         self.update_output_label()
+        self.update_existing_stems_status()
         self.log_callback(f"[STEMS] Carpeta de salida fijada: {folder}")
 
     def update_output_label(self):
@@ -423,6 +462,105 @@ class StemSeparatorPanel(ctk.CTkFrame):
             text=f"Modelo: {model.backend} · modo: {model.mode.value} · {installed}\n{model.description}"
         )
 
+
+    def on_model_change(self, _selected=None):
+        self.update_model_info()
+        self.update_existing_stems_status()
+
+    def _known_stem_sets(self) -> list[list[str]]:
+        return [
+            ["vocals", "drums", "bass", "other"],
+            ["vocals", "instrumental"],
+        ]
+
+    def find_existing_stems(self):
+        audio_path = self.selected_audio_path
+        if not audio_path:
+            return None, []
+
+        output_root = self.output_root or self.get_output_folder()
+        output_dir = build_stem_output_dir(output_root, audio_path)
+        return self.find_stems_in_folder(output_dir)
+
+    def find_stems_in_folder(self, folder):
+        output_dir = Path(folder)
+        if not output_dir.exists():
+            return str(output_dir), []
+
+        for stem_set in self._known_stem_sets():
+            if all((output_dir / f"{stem}.wav").exists() for stem in stem_set):
+                return str(output_dir), list(stem_set)
+
+        loose_stems = []
+        for stem in ("vocals", "drums", "bass", "other", "instrumental"):
+            path = output_dir / f"{stem}.wav"
+            if path.exists() and path.stat().st_size > 44:
+                loose_stems.append(stem)
+
+        return str(output_dir), loose_stems if len(loose_stems) >= 2 else []
+
+    def update_existing_stems_status(self):
+        output_dir, stems = self.find_existing_stems()
+        self.existing_stems_dir = output_dir
+        self.existing_stems = stems
+
+        if not hasattr(self, "existing_stems_label"):
+            return
+
+        if not self.selected_audio_path:
+            self.existing_stems_label.configure(
+                text="Stems existentes: elige una carpeta manualmente",
+                text_color=COLORS["muted"],
+            )
+            self.load_existing_button.configure(state="normal")
+            return
+
+        if stems:
+            self.existing_stems_label.configure(
+                text=f"Stems existentes encontrados: {', '.join(stems)}",
+                text_color=COLORS["accent"],
+            )
+            self.load_existing_button.configure(state="normal")
+            if not self.current_job_id:
+                self.run_button.configure(text="Separar de nuevo")
+            return
+
+        folder_name = Path(output_dir).name if output_dir else Path(self.selected_audio_path).stem
+        self.existing_stems_label.configure(
+            text=f"Stems existentes: no encontrados ({folder_name})",
+            text_color=COLORS["muted"],
+        )
+        self.load_existing_button.configure(state="normal")
+        if not self.current_job_id:
+            self.run_button.configure(text="Separar stems")
+
+    def load_existing_stems(self):
+        initial_path = Path(self.existing_stems_dir or Path(self.output_root or self.get_output_folder()) / "Stems")
+        if not initial_path.exists():
+            initial_path = initial_path.parent if initial_path.parent.exists() else Path(self.output_root or self.get_output_folder())
+        folder = filedialog.askdirectory(
+            title="Elegir carpeta que contiene los stems WAV",
+            initialdir=str(initial_path),
+        )
+        if not folder:
+            return
+
+        output_dir, stems = self.find_stems_in_folder(folder)
+        if not output_dir or not stems:
+            self.update_existing_stems_status()
+            self.status_label.configure(text="Estado: la carpeta elegida no contiene stems WAV validos.")
+            self.log_callback(f"[STEMS] Carpeta sin stems validos: {folder}")
+            return
+
+        self.current_output_dir = output_dir
+        self.progress.set(1)
+        self.status_label.configure(text=f"Estado: stems existentes cargados · salida: {Path(output_dir).name}")
+        self.log_callback(f"[STEMS] Cargando stems existentes: {output_dir}")
+        try:
+            self.results_panel.show_results(stems, output_dir)
+        except Exception as e:
+            self.status_label.configure(text=f"Estado: error cargando stems · {e}")
+            self.log_callback(f"[STEMS] No se pudieron cargar stems existentes: {e}")
 
     def _model_requires_demucs_check(self) -> bool:
         try:
@@ -470,6 +608,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.choose_output_button.configure(state="disabled")
             self.default_output_button.configure(state="disabled")
             self.demucs_check_button.configure(state="disabled")
+            self.load_existing_button.configure(state="disabled")
         else:
             self.run_button.configure(state="normal", text="Separar stems")
             self.cancel_button.configure(state="disabled", text="Cancelar")
@@ -479,6 +618,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.choose_output_button.configure(state="normal")
             self.default_output_button.configure(state="normal")
             self.demucs_check_button.configure(state="normal")
+            self.update_existing_stems_status()
 
     def start_stem_job(self):
         audio_path = self.selected_audio_path

@@ -8,39 +8,98 @@ class AudioAnalyzer:
     Nota: son estimaciones, no sustituyen a un análisis dedicado tipo Mixed In Key/Rekordbox.
     """
 
+    BPM_MIN = 88.0
+    BPM_MAX = 175.0
+    ANALYSIS_SECONDS = 90
+
     def analyze_audio(self, file_path: str) -> tuple[float, str, str]:
+        result = self.analyze_audio_detailed(file_path)
+        return result["bpm"], result["key"], result["camelot"]
+
+    def analyze_audio_detailed(self, file_path: str) -> dict:
         y, sr = librosa.load(
             file_path,
             sr=22050,
             mono=True,
             offset=0,
-            duration=60
+            duration=self.ANALYSIS_SECONDS
         )
 
         if y is None or len(y) == 0:
             raise ValueError("No se pudo leer audio del archivo.")
 
-        bpm = self.estimate_bpm(y, sr)
+        bpm, beat_times, confidence = self.estimate_bpm_and_beats(y, sr)
         key_name, camelot = self.estimate_key(y, sr)
 
-        return bpm, key_name, camelot
+        return {
+            "bpm": bpm,
+            "key": key_name,
+            "camelot": camelot,
+            "beat_count": len(beat_times),
+            "confidence": confidence,
+        }
 
     @staticmethod
     def estimate_bpm(y, sr) -> float:
-        tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
+        bpm, _, _ = AudioAnalyzer.estimate_bpm_and_beats(y, sr)
+        return bpm
+
+    @staticmethod
+    def estimate_bpm_and_beats(y, sr) -> tuple[float, list[float], float]:
+        onset_env = librosa.onset.onset_strength(
+            y=y,
+            sr=sr,
+            aggregate=np.median,
+        )
+
+        tempo, beat_frames = librosa.beat.beat_track(
+            onset_envelope=onset_env,
+            sr=sr,
+            trim=False,
+        )
 
         if isinstance(tempo, np.ndarray):
             tempo = float(tempo[0])
         else:
             tempo = float(tempo)
 
-        while tempo < 80:
-            tempo *= 2
+        tempo = AudioAnalyzer.fold_bpm_to_range(
+            tempo,
+            AudioAnalyzer.BPM_MIN,
+            AudioAnalyzer.BPM_MAX,
+        )
 
-        while tempo > 220:
-            tempo /= 2
+        beat_times = librosa.frames_to_time(beat_frames, sr=sr).astype(float).tolist()
+        confidence = AudioAnalyzer.estimate_bpm_confidence(onset_env, beat_frames)
+        return round(tempo, 1), beat_times, confidence
 
-        return round(tempo, 1)
+    @staticmethod
+    def fold_bpm_to_range(tempo: float, minimum: float, maximum: float) -> float:
+        if tempo <= 0:
+            return 0.0
+
+        while tempo < minimum:
+            tempo *= 2.0
+
+        while tempo > maximum:
+            tempo /= 2.0
+
+        return tempo
+
+    @staticmethod
+    def estimate_bpm_confidence(onset_env, beat_frames) -> float:
+        if onset_env is None or len(onset_env) == 0 or beat_frames is None or len(beat_frames) < 4:
+            return 0.0
+
+        beat_frames = np.asarray(beat_frames, dtype=int)
+        beat_frames = beat_frames[(beat_frames >= 0) & (beat_frames < len(onset_env))]
+        if len(beat_frames) < 4:
+            return 0.0
+
+        beat_strength = np.median(onset_env[beat_frames])
+        global_strength = np.percentile(onset_env, 90) or 1.0
+        density = min(1.0, len(beat_frames) / 48.0)
+        return round(float(min(1.0, (beat_strength / global_strength) * density)), 3)
 
     def estimate_key(self, y, sr) -> tuple[str, str]:
         chroma = librosa.feature.chroma_stft(y=y, sr=sr, hop_length=2048)

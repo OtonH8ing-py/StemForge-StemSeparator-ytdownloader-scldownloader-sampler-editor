@@ -25,12 +25,14 @@ def main(file_path: str | None = None) -> int:
         return 2
 
     try:
-        bpm, key_name, camelot = AudioAnalyzer().analyze_audio(file_path)
+        result = AudioAnalyzer().analyze_audio_detailed(file_path)
         print(json.dumps({
             "ok": True,
-            "bpm": bpm,
-            "key": key_name,
-            "camelot": camelot,
+            "bpm": result["bpm"],
+            "key": result["key"],
+            "camelot": result["camelot"],
+            "beat_count": result["beat_count"],
+            "confidence": result["confidence"],
         }, ensure_ascii=False))
         return 0
     except Exception as exc:
