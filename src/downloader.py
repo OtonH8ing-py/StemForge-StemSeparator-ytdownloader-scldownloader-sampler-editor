@@ -52,6 +52,7 @@ class DownloaderEngine:
             "outtmpl": output_template,
             "noplaylist": True,
             "progress_hooks": [progress_hook],
+            "postprocessor_hooks": [progress_hook],
             "windowsfilenames": True,
             "ignoreerrors": False,
             "retries": 5,

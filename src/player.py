@@ -466,6 +466,7 @@ class IntegratedPlayer(ctk.CTkFrame):
             return
 
         abs_path = os.path.abspath(file_path)
+        self.library_files = [p for p in self.library_files if p and os.path.exists(p)]
         known = {os.path.abspath(p) for p in self.library_files}
 
         if abs_path not in known:

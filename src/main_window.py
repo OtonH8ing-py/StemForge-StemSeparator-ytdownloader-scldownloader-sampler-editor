@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 import os
 import threading
 import subprocess
@@ -92,21 +92,21 @@ class DownloaderApp(ctk.CTk):
         self.after(80, self._maximize_window)
 
         self.log("App iniciada correctamente.")
-        self.log(f"Archivo de diagnóstico: {get_log_file()}")
+        self.log(f"Archivo de diagnÃ³stico: {get_log_file()}")
         self.log(f"FFmpeg usado: {get_ffmpeg_executable()}")
         self.log(f"FFmpeg interno existe: {BUNDLED_FFMPEG_EXE} -> {__import__('os').path.exists(BUNDLED_FFMPEG_EXE)}")
         self.log(f"FFprobe interno existe: {BUNDLED_FFPROBE_EXE} -> {__import__('os').path.exists(BUNDLED_FFPROBE_EXE)}")
         try:
             self.log(self.cache_manager.summary_line())
         except Exception:
-            self.log(f"Caché actual: {format_cache_size(get_cache_size_bytes())}")
+            self.log(f"CachÃ© actual: {format_cache_size(get_cache_size_bytes())}")
         self.log(f"Herramientas registradas: {', '.join(self.tool_registry.ids(include_disabled=True))}")
         self.log("Audio Session Manager activo.")
         self.log("Task Manager activo. Workers: 1")
         self.log("Cache Manager activo.")
         self.log("Separador de stems activo. Backends: Demucs y MDXNet.")
-        self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
-        self.log("El análisis musical usa caché y worker interno ligero.")
+        self.log("Todas las descargas irÃ¡n a la carpeta seleccionada por el usuario.")
+        self.log("El anÃ¡lisis musical usa cachÃ© y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
 
     def _maximize_window(self):
@@ -207,8 +207,8 @@ class DownloaderApp(ctk.CTk):
         )
         self.download_card.pack(fill="x", padx=8, pady=(0, 12))
 
-        # Espacio de trabajo visible también cuando "Nueva descarga" está minimizado.
-        # Lo colocamos centrado en la cabecera, dejando el botón Mostrar/Ocultar a la derecha.
+        # Espacio de trabajo visible tambiÃ©n cuando "Nueva descarga" estÃ¡ minimizado.
+        # Lo colocamos centrado en la cabecera, dejando el botÃ³n Mostrar/Ocultar a la derecha.
         self.download_header_folder = ctk.CTkFrame(self.download_card.header, fg_color="transparent")
         self.download_header_folder.place(relx=0.50, rely=0.50, anchor="center")
 
@@ -250,7 +250,7 @@ class DownloaderApp(ctk.CTk):
         self.controls_panel.grid(row=0, column=0, sticky="nw", padx=(0, 18))
         self.controls_panel.grid_propagate(False)
 
-        # Right block: círculo alineado con la base del recuadro URL.
+        # Right block: cÃ­rculo alineado con la base del recuadro URL.
         self.download_side = ctk.CTkFrame(
             self.download_inner,
             fg_color="transparent",
@@ -425,7 +425,7 @@ class DownloaderApp(ctk.CTk):
             self.url_box,
             width=710,
             height=40,
-            placeholder_text="Pega aquí la URL de YouTube",
+            placeholder_text="Pega aquÃ­ la URL de YouTube",
             fg_color=COLORS["card"],
             border_color=COLORS["border"],
             text_color=COLORS["text"],
@@ -492,9 +492,9 @@ class DownloaderApp(ctk.CTk):
     def _build_analysis_card(self):
         self.analysis_frame = SectionCard(
             self.main_frame,
-            title="Análisis musical",
+            title="AnÃ¡lisis musical",
             icon="icon:analysis",
-            subtitle="Automático: analiza canciones nuevas y guarda BPM/tonalidad en caché.",
+            subtitle="AutomÃ¡tico: analiza canciones nuevas y guarda BPM/tonalidad en cachÃ©.",
             start_expanded=False
         )
         self.analysis_frame.pack(fill="x", padx=8, pady=(0, 12))
@@ -505,7 +505,7 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_result_label = ctk.CTkLabel(
             self.analysis_header_row,
-            text="BPM: —   |   Tonalidad: Sin analizar   |   Camelot: —",
+            text="BPM: â€”   |   Tonalidad: Sin analizar   |   Camelot: â€”",
             font=("Arial", 18, "bold"),
             text_color=COLORS["text"],
         )
@@ -513,8 +513,8 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_spinner = TinySpinner(self.analysis_header_row, size=28, stroke=4)
 
-        # v33.8: el análisis vuelve a ser automático, pero con caché y cola segura.
-        # Mantenemos el botón creado internamente sin mostrarlo para no romper callbacks antiguos.
+        # v33.8: el anÃ¡lisis vuelve a ser automÃ¡tico, pero con cachÃ© y cola segura.
+        # Mantenemos el botÃ³n creado internamente sin mostrarlo para no romper callbacks antiguos.
         self.analysis_button = ctk.CTkButton(
             self.analysis_header_row,
             text="Analizar",
@@ -544,7 +544,7 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_note_label = ctk.CTkLabel(
             body,
-            text="Automático: analiza en segundo plano con audio ligero y guarda caché.",
+            text="AutomÃ¡tico: analiza en segundo plano con audio ligero y guarda cachÃ©.",
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -555,7 +555,7 @@ class DownloaderApp(ctk.CTk):
             self.main_frame,
             title="Separador de stems",
             icon="icon:analysis",
-            subtitle="Experimental: elige una canción fija y prepara separación vocal/instrumental o 4 stems.",
+            subtitle="Experimental: elige una canciÃ³n fija y prepara separaciÃ³n vocal/instrumental o 4 stems.",
             start_expanded=False,
             on_expand=lambda: self.stem_separator_panel.activate_panel() if hasattr(self, "stem_separator_panel") else None,
         )
@@ -608,7 +608,7 @@ class DownloaderApp(ctk.CTk):
     def stop_audio_for_stems(self):
         # Lo llama el mixer de stems justo antes de reproducir.
         # Paramos player y editor, pero no llamamos a stop_stem_mixer_if_other_audio_starts
-        # para no auto-parar el mixer que está arrancando.
+        # para no auto-parar el mixer que estÃ¡ arrancando.
         try:
             self.stop_player_for_editor(stop_stems=False)
         except TypeError:
@@ -625,14 +625,14 @@ class DownloaderApp(ctk.CTk):
 
         Importante:
         NO usamos player.pause_audio(), porque eso deja el reproductor inferior
-        en is_paused=True. Si después el usuario pulsa Play abajo, intentaría
+        en is_paused=True. Si despuÃ©s el usuario pulsa Play abajo, intentarÃ­a
         hacer pygame.unpause() sobre el audio del editor y se buguea.
 
-        Lo correcto aquí es:
-        - guardar la posición actual del reproductor inferior,
+        Lo correcto aquÃ­ es:
+        - guardar la posiciÃ³n actual del reproductor inferior,
         - parar pygame,
         - dejar el reproductor inferior en estado listo/play,
-        - NO reiniciar la posición visual.
+        - NO reiniciar la posiciÃ³n visual.
         """
         if stop_stems:
             self.stop_stem_mixer_if_other_audio_starts()
@@ -654,15 +654,15 @@ class DownloaderApp(ctk.CTk):
             self.player.has_audio_focus = False
 
             # Importante:
-            # El reproductor inferior usa IconButton. No podemos hacer configure(text="▶")
-            # porque dejaría la imagen anterior pegada y podría superponer play/pause.
-            # Usamos su método visual oficial.
+            # El reproductor inferior usa IconButton. No podemos hacer configure(text="â–¶")
+            # porque dejarÃ­a la imagen anterior pegada y podrÃ­a superponer play/pause.
+            # Usamos su mÃ©todo visual oficial.
             try:
                 self.player.set_play_pause_visual(False)
             except Exception:
                 pass
 
-            # Mantiene el punto donde iba la canción, no la reinicia.
+            # Mantiene el punto donde iba la canciÃ³n, no la reinicia.
             progress = (
                 self.player.position / self.player.duration
                 if self.player.duration > 0
@@ -677,7 +677,7 @@ class DownloaderApp(ctk.CTk):
     def restore_player_after_editor(self):
         """
         Ya no recargamos ni reiniciamos nada al cerrar el editor.
-        Si el usuario da Play al reproductor inferior después de usar el editor,
+        Si el usuario da Play al reproductor inferior despuÃ©s de usar el editor,
         el propio reproductor recarga su preview antes de sonar.
         """
         return
@@ -686,10 +686,10 @@ class DownloaderApp(ctk.CTk):
         self.stop_stem_mixer_if_other_audio_starts()
         """
         Lo llama el reproductor inferior justo antes de sonar.
-        Si el editor estaba reproduciendo/pausado, se para y su botón vuelve a Play.
+        Si el editor estaba reproduciendo/pausado, se para y su botÃ³n vuelve a Play.
 
         v35.10:
-        Evita llamar al editor en cada seek del reproductor si el editor está
+        Evita llamar al editor en cada seek del reproductor si el editor estÃ¡
         claramente parado y sin foco de audio.
         """
         try:
@@ -715,7 +715,7 @@ class DownloaderApp(ctk.CTk):
             log_exception("[APP] Error parando editor antes de reproducir reproductor", e)
 
     def on_editor_export(self, output_path: str):
-        self.log(f"Archivo añadido a la biblioteca: {output_path}")
+        self.log(f"Archivo aÃ±adido a la biblioteca: {output_path}")
 
         if hasattr(self, "player"):
             self.player.set_library_folder(self.output_folder, auto_load_latest=False)
@@ -770,13 +770,13 @@ class DownloaderApp(ctk.CTk):
         self.url_entry.delete(0, "end")
 
         if selected_platform == "YouTube":
-            self.url_entry.configure(placeholder_text="Pega aquí la URL de YouTube")
+            self.url_entry.configure(placeholder_text="Pega aquÃ­ la URL de YouTube")
             self.format_menu.configure(values=YOUTUBE_FORMATS)
             if self.format_var.get() not in YOUTUBE_FORMATS:
                 self.format_var.set("Mejor audio original")
             self.log("Plataforma seleccionada: YouTube.")
         elif selected_platform == "SoundCloud":
-            self.url_entry.configure(placeholder_text="Pega aquí la URL de SoundCloud")
+            self.url_entry.configure(placeholder_text="Pega aquÃ­ la URL de SoundCloud")
             self.format_menu.configure(values=SOUNDCLOUD_FORMATS)
             if self.format_var.get() == "MP4":
                 self.format_var.set("Mejor audio original")
@@ -816,13 +816,13 @@ class DownloaderApp(ctk.CTk):
         try:
             clipboard_text = self.clipboard_get().strip()
             if not clipboard_text:
-                messagebox.showwarning("Portapapeles vacío", "No hay texto en el portapapeles.")
+                messagebox.showwarning("Portapapeles vacÃ­o", "No hay texto en el portapapeles.")
                 return
             self.url_entry.delete(0, "end")
             self.url_entry.insert(0, clipboard_text)
             self.log("URL pegada desde el portapapeles.")
         except Exception:
-            messagebox.showwarning("Portapapeles vacío", "No se pudo leer texto del portapapeles.")
+            messagebox.showwarning("Portapapeles vacÃ­o", "No se pudo leer texto del portapapeles.")
 
     # ------------------------------------------------------------
     # THREAD-SAFE UI HELPERS
@@ -884,9 +884,9 @@ class DownloaderApp(ctk.CTk):
             if stage == "idle":
                 self.download_status_line_1.configure(text="Listo para descargar.", text_color=COLORS["muted"])
                 last_text = (
-                    f"Última descarga: {self._last_session_download_name}"
+                    f"Ãšltima descarga: {self._last_session_download_name}"
                     if self._last_session_download_name
-                    else "Última descarga: todavía no hay descargas en esta sesión."
+                    else "Ãšltima descarga: todavÃ­a no hay descargas en esta sesiÃ³n."
                 )
                 self.download_status_line_2.configure(text=last_text, text_color=COLORS["muted"])
             elif stage == "downloading":
@@ -895,6 +895,9 @@ class DownloaderApp(ctk.CTk):
             elif stage == "downloaded":
                 self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
                 self.download_status_line_2.configure(text=f"Convirtiendo a: {fmt}", text_color=COLORS["text"])
+            elif stage == "loading_player":
+                self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
+                self.download_status_line_2.configure(text="Cargando en reproductor...", text_color=COLORS["text"])
             elif stage == "finished":
                 self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
                 self.download_status_line_2.configure(text=f"Listo en formato: {fmt}", text_color=COLORS["success"])
@@ -904,7 +907,7 @@ class DownloaderApp(ctk.CTk):
 
         self.after(0, update)
 
-    def set_analysis_result(self, bpm="—", key="—", camelot="—"):
+    def set_analysis_result(self, bpm="â€”", key="â€”", camelot="â€”"):
         def update():
             self.analysis_result_label.configure(
                 text=f"BPM: {bpm}   |   Tonalidad: {key}   |   Camelot: {camelot}"
@@ -926,14 +929,14 @@ class DownloaderApp(ctk.CTk):
 
         if not self.downloader.validate_url(platform, url):
             messagebox.showwarning(
-                "URL no válida",
+                "URL no vÃ¡lida",
                 f"Has elegido {platform}, pero la URL no parece ser de {platform}."
             )
             return
 
         if platform == "SoundCloud" and selected_format == "MP4":
             messagebox.showwarning(
-                "Formato no válido",
+                "Formato no vÃ¡lido",
                 "SoundCloud es una plataforma de audio. Elige un formato de audio."
             )
             return
@@ -960,6 +963,7 @@ class DownloaderApp(ctk.CTk):
         thread.start()
 
     def download_thread(self, platform: str, url: str, selected_format: str):
+        waiting_for_player_ready = False
         try:
             self.log("Descargando con la mejor calidad disponible para ese formato...")
             perf_log("download.thread_started", platform=platform, selected_format=selected_format)
@@ -981,10 +985,11 @@ class DownloaderApp(ctk.CTk):
             self.set_progress(1)
             self.last_downloaded_file = downloaded_file
 
-            self.log("DESCARGA COMPLETADA CON ÉXITO")
+            self.log("DESCARGA COMPLETADA CON Ã‰XITO")
             self.log(f"Guardado en: {output_path}")
 
             if downloaded_file:
+                waiting_for_player_ready = True
                 self.after(
                     0,
                     lambda path=downloaded_file, out=output_path, fmt=selected_format: (
@@ -994,7 +999,7 @@ class DownloaderApp(ctk.CTk):
             else:
                 self.log(
                     "No se pudo detectar con seguridad el archivo final de ESTA descarga. "
-                    "No cargo una canción anterior para evitar errores."
+                    "No cargo una canciÃ³n anterior para evitar errores."
                 )
                 self.show_info(
                     "Completado",
@@ -1007,27 +1012,40 @@ class DownloaderApp(ctk.CTk):
             self.handle_download_error(e)
 
         finally:
-            self.set_download_button_state(True)
+            if not waiting_for_player_ready:
+                self.set_download_button_state(True)
 
     def _finish_download_in_player(self, downloaded_file: str, output_path: str, selected_format: str):
         if not downloaded_file:
             return
 
-        self.log(f"Archivo actual detectado para reproductor/análisis: {downloaded_file}")
-        self.player.add_file_to_library_fast(downloaded_file)
+        try:
+            self.log(f"Archivo actual detectado para reproductor/analisis: {downloaded_file}")
+            self.set_download_status("loading_player", name=downloaded_file, selected_format=selected_format)
+            try:
+                self.player.add_file_to_library_fast(downloaded_file)
+            except Exception as e:
+                log_exception("[APP] Error actualizando biblioteca tras descarga", e)
+                self.log("Aviso: no se pudo actualizar la lista, pero intento cargar la pista descargada.")
 
-        autoplay = self.player.is_playing
+            autoplay = self.player.is_playing
 
-        def on_ready(file_path: str):
-            self._last_session_download_name = self._short_download_name(file_path)
-            self.set_download_status("finished", name=file_path, selected_format=selected_format)
-            self.show_info(
-                "Completado",
-                f"Descarga completada.\n\nGuardado en:\n{output_path}",
-                on_close=self.reset_progress,
-            )
+            def on_ready(file_path: str):
+                self._last_session_download_name = self._short_download_name(file_path)
+                self.set_download_status("finished", name=file_path, selected_format=selected_format)
+                self.set_download_button_state(True)
+                self.show_info(
+                    "Completado",
+                    f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                    on_close=self.reset_progress,
+                )
 
-        self.player.prepare(downloaded_file, autoplay=autoplay, on_ready=on_ready)
+            self.player.prepare(downloaded_file, autoplay=autoplay, on_ready=on_ready)
+        except Exception as e:
+            log_exception("[APP] Error finalizando descarga en reproductor", e)
+            self.set_download_status("error", name=downloaded_file)
+            self.set_download_button_state(True)
+            self.show_error("Error", f"La descarga termino, pero no se pudo cargar en el reproductor:\n\n{e}")
 
     def progress_hook(self, d: dict):
         status = d.get("status")
@@ -1061,14 +1079,19 @@ class DownloaderApp(ctk.CTk):
             self.set_progress(1)
             self.log("Descarga base completada. Procesando archivo...")
 
+        elif status in {"started", "processing"}:
+            info = d.get("info_dict") or {}
+            filename = d.get("filename") or info.get("filepath") or info.get("filename") or info.get("_filename")
+            self.set_download_status("downloaded", name=filename or self._download_display_name)
+
     # ------------------------------------------------------------
     # ANALYSIS
     # ------------------------------------------------------------
 
     def on_player_track_changed(self, file_path: str):
         """
-        Punto único de entrada del análisis.
-        Lo llama el reproductor cuando una canción queda realmente preparada.
+        Punto Ãºnico de entrada del anÃ¡lisis.
+        Lo llama el reproductor cuando una canciÃ³n queda realmente preparada.
         """
         self.current_player_file = file_path
         self.prepare_analysis_for_track(file_path)
@@ -1180,13 +1203,13 @@ class DownloaderApp(ctk.CTk):
 
     def prepare_analysis_for_track(self, file_path: str):
         """
-        v33.9: análisis automático real.
-        - Primero intenta leer caché.
-        - Si no hay caché, arranca inmediatamente un worker en segundo plano.
-        - Si ya hay análisis corriendo, deja SOLO la última canción en cola.
+        v33.9: anÃ¡lisis automÃ¡tico real.
+        - Primero intenta leer cachÃ©.
+        - Si no hay cachÃ©, arranca inmediatamente un worker en segundo plano.
+        - Si ya hay anÃ¡lisis corriendo, deja SOLO la Ãºltima canciÃ³n en cola.
         """
         if not file_path or not os.path.exists(file_path):
-            self.set_analysis_result("—", "Sin canción", "—")
+            self.set_analysis_result("â€”", "Sin canciÃ³n", "â€”")
             return
 
         cached = get_cached_analysis(file_path)
@@ -1194,16 +1217,16 @@ class DownloaderApp(ctk.CTk):
             bpm, key_name, camelot = cached
             self.analysis_spinner.stop()
             self.set_analysis_result(bpm, key_name, camelot)
-            self.log(f"Análisis recuperado de caché: BPM {bpm} | {key_name} | Camelot {camelot}")
+            self.log(f"AnÃ¡lisis recuperado de cachÃ©: BPM {bpm} | {key_name} | Camelot {camelot}")
             log_to_file(f"[ANALYZER] cache hit file={file_path} bpm={bpm} key={key_name} camelot={camelot}")
             return
 
-        self.set_analysis_result("Analizando...", "Analizando...", "—")
+        self.set_analysis_result("Analizando...", "Analizando...", "â€”")
         log_to_file(f"[ANALYZER] no cache, auto analysis requested file={file_path}")
 
         if self.analysis_running:
             self.analysis_pending_queue_file = file_path
-            self.log("Análisis en cola: se analizará la última canción seleccionada.")
+            self.log("AnÃ¡lisis en cola: se analizarÃ¡ la Ãºltima canciÃ³n seleccionada.")
             log_to_file(f"[ANALYZER] queued because running file={file_path}")
             return
 
@@ -1211,11 +1234,11 @@ class DownloaderApp(ctk.CTk):
 
     def analyze_current_track_manual(self):
         """
-        Método de compatibilidad.
+        MÃ©todo de compatibilidad.
 
-        En v33.9 el análisis vuelve a ser automático y el botón visible desaparece,
-        pero la UI interna aún crea un botón oculto que necesita este callback.
-        Si algún flujo lo llama, analiza la canción actual.
+        En v33.9 el anÃ¡lisis vuelve a ser automÃ¡tico y el botÃ³n visible desaparece,
+        pero la UI interna aÃºn crea un botÃ³n oculto que necesita este callback.
+        Si algÃºn flujo lo llama, analiza la canciÃ³n actual.
         """
         file_path = self.current_player_file
 
@@ -1226,8 +1249,8 @@ class DownloaderApp(ctk.CTk):
             file_path = getattr(self.track_editor, "original_file", None)
 
         if not file_path or not os.path.exists(file_path):
-            self.log("No hay canción cargada para analizar.")
-            self.set_analysis_result("—", "Sin canción", "—")
+            self.log("No hay canciÃ³n cargada para analizar.")
+            self.set_analysis_result("â€”", "Sin canciÃ³n", "â€”")
             return
 
         self.current_player_file = file_path
@@ -1235,10 +1258,10 @@ class DownloaderApp(ctk.CTk):
 
     def start_analysis_for_current_track(self, file_path: str, force: bool = True):
         if not file_path or not os.path.exists(file_path):
-            self.set_analysis_result("—", "Sin canción", "—")
+            self.set_analysis_result("â€”", "Sin canciÃ³n", "â€”")
             return
 
-        # Segunda comprobación por si otro hilo acaba de guardarlo en caché.
+        # Segunda comprobaciÃ³n por si otro hilo acaba de guardarlo en cachÃ©.
         cached = get_cached_analysis(file_path)
         if cached:
             bpm, key_name, camelot = cached
@@ -1252,9 +1275,9 @@ class DownloaderApp(ctk.CTk):
         self.analysis_running = True
         self.analysis_pending_queue_file = None
 
-        self.set_analysis_result("Analizando...", "Analizando...", "—")
+        self.set_analysis_result("Analizando...", "Analizando...", "â€”")
         self.analysis_spinner.start()
-        self.log(f"Analizando canción automáticamente: {file_path}")
+        self.log(f"Analizando canciÃ³n automÃ¡ticamente: {file_path}")
         log_to_file(f"[ANALYZER] job={job_id} start file={file_path}")
 
         thread = threading.Thread(
@@ -1276,7 +1299,7 @@ class DownloaderApp(ctk.CTk):
         self.analysis_pending_queue_file = None
 
         if queued and os.path.exists(queued) and self.current_player_file == queued:
-            self.log("Lanzando análisis pendiente de la última canción.")
+            self.log("Lanzando anÃ¡lisis pendiente de la Ãºltima canciÃ³n.")
             self.after(100, lambda p=queued: self.prepare_analysis_for_track(p))
 
     def analyze_audio_file_safely(self, original_file_path: str):
@@ -1287,7 +1310,7 @@ class DownloaderApp(ctk.CTk):
         Motivo:
         En portable, lanzar otro DescargadorLocal.exe solo para analizar obligaba a
         PyInstaller a arrancar de nuevo e importar librosa/scipy/numpy, provocando
-        timeouts falsos en el primer análisis.
+        timeouts falsos en el primer anÃ¡lisis.
         """
         analysis_wav, generated = ensure_analysis_wav(original_file_path)
         duration = 0.0
@@ -1327,7 +1350,7 @@ class DownloaderApp(ctk.CTk):
 
         except subprocess.TimeoutExpired:
             log_to_file(f"[ANALYZER] job={job_id} timeout killed after 30s file={file_path}")
-            self.after(0, lambda: self.analysis_failed("Análisis cancelado por tardar demasiado.", job_id))
+            self.after(0, lambda: self.analysis_failed("AnÃ¡lisis cancelado por tardar demasiado.", job_id))
         except Exception as e:
             log_exception("[ANALYZER] No se pudo analizar BPM/tonalidad", e)
             msg = str(e)
@@ -1339,7 +1362,7 @@ class DownloaderApp(ctk.CTk):
         if job_id != self.analysis_job_id:
             return
 
-        # Si el usuario ya está en otra pista, no pintamos esta; queda guardada en caché.
+        # Si el usuario ya estÃ¡ en otra pista, no pintamos esta; queda guardada en cachÃ©.
         if self.current_player_file != file_path:
             log_to_file(f"[ANALYZER] result cached but not displayed because track changed file={file_path}")
             return
@@ -1354,7 +1377,7 @@ class DownloaderApp(ctk.CTk):
         if job_id != self.analysis_job_id:
             return
         self.analysis_spinner.stop()
-        self.set_analysis_result("No disponible", "No disponible", "—")
+        self.set_analysis_result("No disponible", "No disponible", "â€”")
         self.log(f"No se pudo analizar BPM/tonalidad: {message}")
 
     # ------------------------------------------------------------
