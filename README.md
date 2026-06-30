@@ -50,6 +50,27 @@ python app.py
 
 FFmpeg debe estar instalado en el sistema o disponible en `bin/`.
 
+La instalacion anterior prepara solo la app principal. Para que tambien funcionen
+los separadores de stems desde codigo fuente en Windows, crea los entornos
+dedicados:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
+```
+
+Resumen de entornos:
+
+```text
+.venv         -> app principal, descargas, reproductor, editor y analisis
+.venv_demucs  -> Demucs + PyTorch CPU
+.venv_mdx     -> MDXNet/audio-separator + onnxruntime CPU
+```
+
+Si no creas `.venv_demucs`, Demucs aparecera como no disponible.
+Si no creas `.venv_mdx`, MDXNet aparecera como no disponible.
+Si no colocas modelos compatibles en `models/mdx/`, MDXNet no podra separar audio.
+
 ### 2. Crear portable
 
 Windows:
@@ -104,6 +125,14 @@ Demucs usa dependencias pesadas como PyTorch. Por eso se instala en un entorno s
 
 Este entorno no se sube al repositorio. Para portable Windows puede copiarse dentro de la carpeta portable.
 
+En Windows de desarrollo se puede crear con:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
+```
+
+El script usa `requirements-demucs.txt`.
+
 Demucs sirve principalmente para:
 
 ```text
@@ -137,6 +166,14 @@ models/mdx/UVR-MDX-NET-Voc_FT.onnx
 
 Los modelos `.onnx`, `.pth`, `.ckpt` o `.safetensors` no se suben al repositorio porque pesan mucho y pueden tener licencias propias.
 
+En Windows de desarrollo se puede crear con:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
+```
+
+El script usa `requirements-mdx.txt`.
+
 MDXNet genera:
 
 ```text
@@ -160,6 +197,8 @@ La GPU es opcional.
 - `docs/RELEASE_STABILITY_CHECKLIST.md`
 - `bin/README_FFMPEG.txt`
 - `models/mdx/README_MDX_MODELS.txt`
+- `requirements-demucs.txt`
+- `requirements-mdx.txt`
 
 ## Licencia
 

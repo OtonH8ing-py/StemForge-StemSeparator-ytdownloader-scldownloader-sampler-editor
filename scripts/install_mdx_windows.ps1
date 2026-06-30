@@ -7,7 +7,7 @@ Write-Host "Actualizando pip..." -ForegroundColor Cyan
 .\.venv_mdx\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
 
 Write-Host "Instalando audio-separator + onnxruntime CPU..." -ForegroundColor Cyan
-.\.venv_mdx\Scripts\python.exe -m pip install audio-separator onnxruntime
+.\.venv_mdx\Scripts\python.exe -m pip install -r requirements-mdx.txt
 
 Write-Host "Comprobando MDXNet..." -ForegroundColor Cyan
 .\.venv_mdx\Scripts\python.exe -c "from audio_separator.separator import Separator; import onnxruntime; print('MDX OK')"

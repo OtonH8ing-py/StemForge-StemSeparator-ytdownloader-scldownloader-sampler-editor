@@ -48,6 +48,33 @@ python app.py
 
 FFmpeg debe estar instalado en el sistema o disponible en `bin/`.
 
+La app usa tres entornos cuando se trabaja desde codigo fuente:
+
+```text
+.venv         -> app principal
+.venv_demucs  -> Demucs + PyTorch
+.venv_mdx     -> MDXNet/audio-separator
+```
+
+`requirements.txt` solo instala la app principal. Para una instalacion completa
+en Windows de desarrollo:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
+```
+
+Los scripts dedicados usan:
+
+```text
+requirements-demucs.txt
+requirements-mdx.txt
+```
+
 ## Camino 2: crear portable
 
 ### Windows
