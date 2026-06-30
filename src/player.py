@@ -673,7 +673,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         self.total_time_label.configure(text="0:00")
         self.draw_seek_bar(0)
 
-    def prepare(self, file_path: str, autoplay: bool = False):
+    def prepare(self, file_path: str, autoplay: bool = False, on_ready=None):
         prepare_click_start = now_perf()
         """
         v33.2:
@@ -719,7 +719,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         def start_worker():
             thread = threading.Thread(
                 target=self._prepare_worker,
-                args=(file_path, autoplay, token),
+                args=(file_path, autoplay, token, on_ready),
                 daemon=True
             )
             thread.start()
@@ -728,7 +728,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         # varias conversiones intermedias.
         self.prepare_after_id = self.after(120, start_worker)
 
-    def _prepare_worker(self, file_path: str, autoplay: bool, token: str):
+    def _prepare_worker(self, file_path: str, autoplay: bool, token: str, on_ready=None):
         try:
             load_start = time.perf_counter()
             log_to_file(f"[PLAYER] prepare requested file={file_path} autoplay={autoplay}")
@@ -763,6 +763,7 @@ class IntegratedPlayer(ctk.CTkFrame):
                     autoplay=autoplay,
                     token=token,
                     load_start=load_start,
+                    on_ready=on_ready,
                 )
             )
 
@@ -779,6 +780,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         autoplay: bool,
         token: str,
         load_start: float,
+        on_ready=None,
     ):
         if self.load_token != token:
             log_to_file("[PLAYER] apply ignored: token changed")
@@ -826,6 +828,8 @@ class IntegratedPlayer(ctk.CTkFrame):
             elapsed = time.perf_counter() - load_start
             self.log(f"Reproductor preparado correctamente con: {os.path.basename(file_path)} ({elapsed:.2f}s)")
             log_to_file(f"[PLAYER] prepare finished elapsed={elapsed:.2f}s file={file_path}")
+            if callable(on_ready):
+                on_ready(file_path)
 
         except Exception as e:
             log_exception("[PLAYER] Error aplicando pista preparada", e)

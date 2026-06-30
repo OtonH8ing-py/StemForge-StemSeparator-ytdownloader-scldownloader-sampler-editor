@@ -428,9 +428,10 @@ class EditorCanvasLayers:
 
     def draw_position_label(self, pos_x: float):
         o = self.owner
+        label_y = max(14, o.wave_top - 26)
         o.canvas.create_text(
             pos_x,
-            o.wave_top - 26,
+            label_y,
             text=format_time(o.position),
             fill=COLORS["text_strong"],
             font=("Arial", 9, "bold"),

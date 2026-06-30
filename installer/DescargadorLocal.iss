@@ -1,6 +1,6 @@
 #define MyAppName "FastSamplerDownloaderEditor"
 #define MyAppVersion "0.6.14.0-rc1"
-#define MyAppPublisher "Adrian Oton"
+#define MyAppPublisher "OtonH8ing-py"
 #define MyAppExeName "FastSamplerDownloaderEditor.exe"
 
 [Setup]
@@ -8,7 +8,7 @@ AppId={{551F0702-C649-4447-9232-730FC1855393}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppCopyright=Copyright 2026 Adrian Oton. MIT License.
+AppCopyright=Copyright 2026 OtonH8ing-py. MIT License.
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

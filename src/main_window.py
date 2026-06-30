@@ -980,30 +980,27 @@ class DownloaderApp(ctk.CTk):
 
             self.set_progress(1)
             self.last_downloaded_file = downloaded_file
-            if downloaded_file:
-                self._last_session_download_name = self._short_download_name(downloaded_file)
-                self.set_download_status("finished", name=downloaded_file, selected_format=selected_format)
 
             self.log("DESCARGA COMPLETADA CON ÉXITO")
             self.log(f"Guardado en: {output_path}")
 
             if downloaded_file:
-                self.log(f"Archivo actual detectado para reproductor/análisis: {downloaded_file}")
-                self.player.add_file_to_library_fast(downloaded_file)
-
-                autoplay = self.player.is_playing
-                self.player.prepare(downloaded_file, autoplay=autoplay)
+                self.after(
+                    0,
+                    lambda path=downloaded_file, out=output_path, fmt=selected_format: (
+                        self._finish_download_in_player(path, out, fmt)
+                    ),
+                )
             else:
                 self.log(
                     "No se pudo detectar con seguridad el archivo final de ESTA descarga. "
                     "No cargo una canción anterior para evitar errores."
                 )
-
-            self.show_info(
-                "Completado",
-                f"Descarga completada.\n\nGuardado en:\n{output_path}",
-                on_close=self.reset_progress,
-            )
+                self.show_info(
+                    "Completado",
+                    f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                    on_close=self.reset_progress,
+                )
 
         except Exception as e:
             self.set_download_status("error")
@@ -1011,6 +1008,26 @@ class DownloaderApp(ctk.CTk):
 
         finally:
             self.set_download_button_state(True)
+
+    def _finish_download_in_player(self, downloaded_file: str, output_path: str, selected_format: str):
+        if not downloaded_file:
+            return
+
+        self.log(f"Archivo actual detectado para reproductor/análisis: {downloaded_file}")
+        self.player.add_file_to_library_fast(downloaded_file)
+
+        autoplay = self.player.is_playing
+
+        def on_ready(file_path: str):
+            self._last_session_download_name = self._short_download_name(file_path)
+            self.set_download_status("finished", name=file_path, selected_format=selected_format)
+            self.show_info(
+                "Completado",
+                f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                on_close=self.reset_progress,
+            )
+
+        self.player.prepare(downloaded_file, autoplay=autoplay, on_ready=on_ready)
 
     def progress_hook(self, d: dict):
         status = d.get("status")

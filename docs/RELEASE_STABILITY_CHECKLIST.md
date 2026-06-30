@@ -56,3 +56,9 @@ No deben aparecer:
 - No añadir herramientas nuevas antes de la primera release pública.
 - Solo bugs, limpieza, UX, README, empaquetado, nombre/logo/iconos.
 - Publicar instaladores y portables en GitHub Releases.
+
+## Autor / contacto
+
+- Desarrollador: `OtonH8ing-py`
+- Contacto: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

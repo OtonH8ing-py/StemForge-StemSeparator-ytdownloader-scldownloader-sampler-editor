@@ -1,13 +1,13 @@
-import os
+﻿import os
 import sys
 from pathlib import Path
 
 APP_NAME = "FastSamplerDownloaderEditor"
 APP_SHORT_NAME = "FSDLE"
 APP_VERSION = "0.6.14.0-rc1"
-APP_AUTHOR = "Adrian Oton"
-APP_COPYRIGHT = "© 2026 Adrian Oton. MIT License."
-APP_CONTACT = "adrianoton99@gmail.com"
+APP_AUTHOR = "OtonH8ing-py"
+APP_COPYRIGHT = "Copyright 2026 OtonH8ing-py. MIT License."
+APP_CONTACT = "adrianoton99@outlook.es"
 
 DEFAULT_OUTPUT_FOLDER = os.path.join(
     os.path.expanduser("~"),

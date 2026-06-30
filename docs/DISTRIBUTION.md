@@ -217,3 +217,9 @@ Prueba manual mínima:
 - Exportar mezcla WAV/MP3.
 - Compilar portable.
 - Ejecutar portable en una carpeta limpia.
+
+## Autor / contacto
+
+- Desarrollador: `OtonH8ing-py`
+- Contacto: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

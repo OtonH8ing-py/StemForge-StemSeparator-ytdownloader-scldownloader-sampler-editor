@@ -1,9 +1,10 @@
-from pathlib import Path
+﻿from pathlib import Path
 
 import customtkinter as ctk
 from PIL import Image
 
 from ..config import APP_NAME, APP_SHORT_NAME, APP_VERSION, APP_BASE_PATH
+from ..config import APP_AUTHOR, APP_CONTACT, APP_COPYRIGHT
 from ..theme import COLORS, FONTS, SIZES
 from .icon_loader import IconStore
 
@@ -100,8 +101,9 @@ class AboutPanel(ctk.CTkFrame):
                 "Herramienta local para contenido propio, libre, con permiso "
                 "o disponible legalmente para descarga. El usuario es responsable del uso."
                 f"\n\n{APP_NAME} ({APP_SHORT_NAME})"
-                "\nDesarrollado por Adrian Oton"
-                "\n© 2026 Adrian Oton. Todos los derechos reservados."
+                f"\nDesarrollado por {APP_AUTHOR}"
+                f"\nContacto: {APP_CONTACT}"
+                f"\n{APP_COPYRIGHT}"
             ),
             font=FONTS["small"],
             text_color=COLORS["muted"],

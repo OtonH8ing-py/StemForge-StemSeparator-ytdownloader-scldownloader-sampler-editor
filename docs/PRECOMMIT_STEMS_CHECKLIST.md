@@ -67,3 +67,9 @@ MDXNet:
 Stems/<canción>/MDXNet/vocals.wav
 Stems/<canción>/MDXNet/instrumental.wav
 ```
+
+## Autor / contacto
+
+- Desarrollador: `OtonH8ing-py`
+- Contacto: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

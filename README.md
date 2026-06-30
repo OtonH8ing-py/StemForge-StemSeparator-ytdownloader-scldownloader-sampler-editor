@@ -15,7 +15,7 @@ Versión candidata: `0.6.14.0-rc1`
 - Editor de pista con waveform coloreada, zoom, navegación y exportación.
 - Separador de stems:
   - **Demucs**: 4 stems o vocal/instrumental.
-  - **MDXNet / audio-separator**: vocal/instrumental con modelos MDX/UVR-MDX.
+  - **MDXNet / audio-separator**: vocal/instrumental con modelos MDX compatibles.
 - Mixer de stems con mute, solo, volumen, presets y exportación de mezcla.
 
 ## Uso responsable
@@ -161,7 +161,7 @@ models/mdx/
 Ejemplo:
 
 ```text
-models/mdx/UVR-MDX-NET-Voc_FT.onnx
+models/mdx/MDX_Vocals.onnx
 ```
 
 Los modelos `.onnx`, `.pth`, `.ckpt` o `.safetensors` no se suben al repositorio porque pesan mucho y pueden tener licencias propias.
@@ -199,6 +199,12 @@ La GPU es opcional.
 - `models/mdx/README_MDX_MODELS.txt`
 - `requirements-demucs.txt`
 - `requirements-mdx.txt`
+
+## Autor / contacto
+
+- Desarrollador: `OtonH8ing-py`
+- Contacto: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`
 
 ## Licencia
 

@@ -1,6 +1,6 @@
-# FastSamplerDownloaderEditor (FSDLE)
-# Desarrollado por Adrian Oton
-# © 2026 Adrian Oton. Todos los derechos reservados.
+﻿# FastSamplerDownloaderEditor (FSDLE)
+# Desarrollado por OtonH8ing-py
+# Copyright 2026 OtonH8ing-py. MIT License.
 import sys
 import customtkinter as ctk
 from src.app_logger import install_global_exception_hook, log_startup_environment

@@ -1,4 +1,4 @@
-# MDXNet / UVR-MDX
+﻿# MDXNet
 
 Versión: `0.6.14.0-rc1`
 
@@ -34,7 +34,7 @@ models/mdx/
 Ejemplo:
 
 ```text
-models/mdx/UVR-MDX-NET-Voc_FT.onnx
+models/mdx/MDX_Vocals.onnx
 ```
 
 No subir al repositorio:
@@ -54,4 +54,10 @@ La calidad depende mucho del modelo y de los parámetros usados:
 - `mdx_denoise`
 - GPU/CPU
 
-Ultimate Vocal Remover puede sonar mejor con ciertos presets porque combina modelo, parámetros, denoise, overlap y a veces ensembles.
+La calidad depende de combinar bien modelo, parametros, denoise, overlap, segment size y CPU/GPU.
+
+## Autor / contacto
+
+- Desarrollador: `OtonH8ing-py`
+- Contacto: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

@@ -23,12 +23,12 @@ from ..stem_service_types import StemJobRequestProtocol
 
 SUPPORTED_MODEL_EXTENSIONS = (".onnx", ".ckpt", ".pth", ".safetensors")
 
-# Small UVR model-data subset. UVR uses this data inside its native MDX engine;
-# with audio-separator we cannot apply every internal value, but it is still
-# useful for model recognition, logs and future parity work.
-UVR_MDX_MODEL_PROFILES = {
+# Small MDX model-data subset. With audio-separator we cannot apply every
+# internal value, but it is still useful for model recognition, logs and
+# future parity work.
+MDX_MODEL_PROFILES = {
     "77d07b2667ddf05b9e3175941b4454a0": {
-        "name": "UVR-MDX-NET Voc FT",
+        "name": "MDX compatible vocals model",
         "compensate": 1.021,
         "mdx_dim_f_set": 3072,
         "mdx_dim_t_set": 8,
@@ -53,7 +53,7 @@ class MDXProbeResult:
 
 class MDXBackend:
     """
-    Backend MDX/UVR-MDX usando audio-separator en .venv_mdx.
+    Backend MDXNet usando audio-separator en .venv_mdx.
 
     GPU:
     - PyTorch debe detectar CUDA.
@@ -174,7 +174,7 @@ class MDXBackend:
         return [str(path) for path in sorted(files, key=lambda p: p.name.lower())]
 
     @staticmethod
-    def _uvr_model_hash(path: Path) -> str | None:
+    def _mdx_model_hash(path: Path) -> str | None:
         bytes_to_hash = 10000 * 1024
         try:
             file_size = path.stat().st_size
@@ -185,13 +185,13 @@ class MDXBackend:
         except Exception:
             return None
 
-    def _uvr_profile_for_model(self, model_path: str | None) -> tuple[str | None, dict | None]:
+    def _profile_for_model(self, model_path: str | None) -> tuple[str | None, dict | None]:
         if not model_path:
             return None, None
-        model_hash = self._uvr_model_hash(Path(model_path))
+        model_hash = self._mdx_model_hash(Path(model_path))
         if not model_hash:
             return None, None
-        return model_hash, UVR_MDX_MODEL_PROFILES.get(model_hash)
+        return model_hash, MDX_MODEL_PROFILES.get(model_hash)
 
     def probe(self) -> MDXProbeResult:
         error = None
@@ -234,14 +234,14 @@ class MDXBackend:
             f"providers={','.join(result.onnx_providers) or '-'} "
             f"error={result.error or '-'}"
         )
-        model_hash, uvr_profile = self._uvr_profile_for_model(result.selected_model)
+        model_hash, mdx_profile = self._profile_for_model(result.selected_model)
         if model_hash:
             log_to_file(
-                "[MDX] uvr_profile "
+                "[MDX] compatible_profile "
                 f"hash={model_hash} "
-                f"name={(uvr_profile or {}).get('name', '-') if uvr_profile else '-'} "
-                f"primary={(uvr_profile or {}).get('primary_stem', '-') if uvr_profile else '-'} "
-                f"compensate={(uvr_profile or {}).get('compensate', '-') if uvr_profile else '-'}"
+                f"name={(mdx_profile or {}).get('name', '-') if mdx_profile else '-'} "
+                f"primary={(mdx_profile or {}).get('primary_stem', '-') if mdx_profile else '-'} "
+                f"compensate={(mdx_profile or {}).get('compensate', '-') if mdx_profile else '-'}"
             )
         return result
 
@@ -386,14 +386,14 @@ class MDXBackend:
         command = self._build_command(probe, input_audio, output_dir, options)
         log_to_file("[MDX] command=" + " ".join(f'"{p}"' if " " in str(p) else str(p) for p in command))
         log_to_file(f"[MDX] gpu_requested={bool(options.get('gpu'))} cuda_available={probe.cuda_available}")
-        model_hash, uvr_profile = self._uvr_profile_for_model(probe.selected_model)
-        if uvr_profile:
+        model_hash, mdx_profile = self._profile_for_model(probe.selected_model)
+        if mdx_profile:
             log_to_file(
-                "[MDX] UVR compatible profile active "
-                f"model={uvr_profile.get('name')} "
+                "[MDX] compatible profile active "
+                f"model={mdx_profile.get('name')} "
                 f"hash={model_hash} "
-                f"primary={uvr_profile.get('primary_stem')} "
-                f"compensate_reference={uvr_profile.get('compensate')} "
+                f"primary={mdx_profile.get('primary_stem')} "
+                f"compensate_reference={mdx_profile.get('compensate')} "
                 f"denoise={bool(options.get('mdx_denoise'))} "
                 f"invert_spect={bool(options.get('mdx_invert_spect'))} "
                 f"batch={options.get('mdx_batch_size') or 1}"

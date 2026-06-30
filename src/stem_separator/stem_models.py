@@ -50,7 +50,7 @@ class StemModelRegistry:
         )
         self.register(
             StemModelDefinition(
-                model_id="mdx_uvr_vocal_instrumental",
+                model_id="mdx_compatible_vocal_instrumental",
                 name="MDXNet Voz + Instrumental",
                 backend="mdx",
                 mode=StemMode.VOCAL_INSTRUMENTAL,

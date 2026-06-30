@@ -1,16 +1,19 @@
-# Autoría
+# Autoria
 
-Aplicación: FastSamplerDownloaderEditor (FSDLE)
+Aplicacion: FastSamplerDownloaderEditor (FSDLE)
 
 Desarrollador principal:
-Adrian Oton
+OtonH8ing-py
 
-Autoría:
-Esta aplicación ha sido diseñada y desarrollada por Adrian Oton.
+Contacto:
+adrianoton99@outlook.es
+
+Autoria:
+Esta aplicacion ha sido disenada y desarrollada por OtonH8ing-py.
 
 Licencia:
-Este proyecto se publica como software gratuito y de código abierto bajo licencia MIT.
-Puedes usarlo, copiarlo, modificarlo, publicarlo y redistribuirlo respetando los términos de la licencia incluida en `LICENSE`.
+Este proyecto se publica como software gratuito y de codigo abierto bajo licencia MIT.
+Puedes usarlo, copiarlo, modificarlo, publicarlo y redistribuirlo respetando los terminos de la licencia incluida en `LICENSE`.
 
 Aviso:
-El software se entrega "tal cual", sin garantía. El usuario es responsable del uso que haga de la herramienta y de respetar los derechos de autor, licencias y condiciones de las plataformas de origen.
+El software se entrega "tal cual", sin garantia. El usuario es responsable del uso que haga de la herramienta y de respetar los derechos de autor, licencias y condiciones de las plataformas de origen.
