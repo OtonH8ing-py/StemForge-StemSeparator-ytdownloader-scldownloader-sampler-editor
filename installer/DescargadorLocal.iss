@@ -1,19 +1,19 @@
-#define MyAppName "DescargadorLocal"
-#define MyAppVersion "0.5.0"
+#define MyAppName "FastSamplerDownloaderEditor"
+#define MyAppVersion "0.6.14.0-rc1"
 #define MyAppPublisher "Adrian Oton"
-#define MyAppExeName "DescargadorLocal.exe"
+#define MyAppExeName "FastSamplerDownloaderEditor.exe"
 
 [Setup]
-AppId={{F2B9C2F4-6E75-4D23-9E14-DESCARGADORLOCAL}}
+AppId={{551F0702-C649-4447-9232-730FC1855393}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppCopyright=© 2026 Adrian Oton. Todos los derechos reservados.
+AppCopyright=Copyright 2026 Adrian Oton. MIT License.
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\installer_output
-OutputBaseFilename=DescargadorLocal_Setup_v{#MyAppVersion}
+OutputBaseFilename=FastSamplerDownloaderEditor_Setup_v{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,7 +28,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\DescargadorLocal\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\FastSamplerDownloaderEditor_Portable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

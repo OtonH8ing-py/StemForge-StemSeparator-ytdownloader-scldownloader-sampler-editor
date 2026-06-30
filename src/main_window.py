@@ -1,7 +1,6 @@
 from pathlib import Path
 import os
 import threading
-import json
 import subprocess
 import sys
 import pygame
@@ -15,7 +14,6 @@ from .config import (
     APP_VERSION,
     APP_SHORT_NAME,
     APP_BASE_PATH,
-    DEFAULT_OUTPUT_FOLDER,
     PLATFORMS,
     YOUTUBE_FORMATS,
     SOUNDCLOUD_FORMATS,
@@ -36,7 +34,7 @@ from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
 from .components.icon_button import IconButton
 from .components.stem_separator_panel import StemSeparatorPanel
-from .app_logger import get_log_file, log_to_file, log_exception, get_subprocess_creationflags
+from .app_logger import get_log_file, log_to_file, log_exception
 from .perf_logger import now_perf, perf_log
 from .app_cache import get_cached_analysis, set_cached_analysis, delete_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav, get_cache_root_for_manager
 from .config import BUNDLED_FFMPEG_EXE, BUNDLED_FFPROBE_EXE, get_ffmpeg_executable
@@ -85,8 +83,13 @@ class DownloaderApp(ctk.CTk):
         self.batch_analysis_stop_requested = False
         self._last_download_progress_ui = 0.0
         self._last_download_progress_value = -1.0
+        self._download_stage = "idle"
+        self._download_display_name = ""
+        self._download_selected_format = ""
+        self._last_session_download_name = ""
 
         self._build_ui()
+        self.after(80, self._maximize_window)
 
         self.log("App iniciada correctamente.")
         self.log(f"Archivo de diagnóstico: {get_log_file()}")
@@ -101,10 +104,24 @@ class DownloaderApp(ctk.CTk):
         self.log("Audio Session Manager activo.")
         self.log("Task Manager activo. Workers: 1")
         self.log("Cache Manager activo.")
-        self.log("Stem Separator foundation activo. Backend demo/mock. Panel colapsable.")
+        self.log("Separador de stems activo. Backends: Demucs y MDXNet.")
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
+
+    def _maximize_window(self):
+        try:
+            self.state("zoomed")
+            return
+        except Exception:
+            pass
+
+        try:
+            width = self.winfo_screenwidth()
+            height = self.winfo_screenheight()
+            self.geometry(f"{width}x{height}+0+0")
+        except Exception:
+            pass
 
     def _apply_brand_icon(self):
         try:
@@ -226,54 +243,89 @@ class DownloaderApp(ctk.CTk):
         self.download_inner.pack(anchor="w", pady=(0, 4))
         self.download_inner.grid_columnconfigure(0, weight=0)
         self.download_inner.grid_columnconfigure(1, weight=0)
+        self.download_inner.grid_columnconfigure(2, weight=1)
 
         # Left block (fixed width to avoid stretching too much)
         self.controls_panel = ctk.CTkFrame(self.download_inner, fg_color="transparent", width=760)
         self.controls_panel.grid(row=0, column=0, sticky="nw", padx=(0, 18))
         self.controls_panel.grid_propagate(False)
 
-        # Right block: círculo arriba y botón abajo, bien separados
+        # Right block: círculo alineado con la base del recuadro URL.
         self.download_side = ctk.CTkFrame(
             self.download_inner,
             fg_color="transparent",
             width=186,
-            height=300
+            height=220
         )
         self.download_side.grid(row=0, column=1, sticky="n", padx=(12, 0))
         self.download_side.grid_propagate(False)
 
         self.circle_panel = ctk.CTkFrame(
             self.download_side,
-            fg_color=COLORS["input"],
-            corner_radius=18,
+            fg_color=COLORS["card"],
+            corner_radius=20,
             border_width=1,
             border_color=COLORS["border"],
-            width=160,
-            height=170,
+            width=166,
+            height=178,
         )
-        self.circle_panel.pack(anchor="center", pady=(8, 12))
+        self.circle_panel.pack(anchor="center", pady=(40, 0))
         self.circle_panel.pack_propagate(False)
 
         self.download_circle = CircularProgress(
             self.circle_panel,
-            size=112,
-            stroke=12,
-            title="Descarga"
+            size=134,
+            stroke=9,
+            title="Descarga",
+            command=self.start_download,
         )
         self.download_circle.pack(expand=True)
+        self.download_button = self.download_circle
 
-        self.download_button = ctk.CTkButton(
-            self.download_side,
-            text="Descargar",
-            image=self.icons.get("download", size=(22, 22), variant="cyan"),
-            compound="left",
-            command=self.start_download,
-            width=152,
-            height=42,
-            font=FONTS["big_button"],
-            **self._button_style("accent")
+        self.download_status_panel = ctk.CTkFrame(
+            self.download_inner,
+            fg_color=COLORS["input"],
+            corner_radius=16,
+            border_width=1,
+            border_color=COLORS["border"],
+            width=620,
+            height=122,
         )
-        self.download_button.pack(anchor="center", pady=(2, 0))
+        self.download_status_panel.grid(row=0, column=2, sticky="nw", padx=(16, 0), pady=(96, 0))
+        self.download_status_panel.grid_propagate(False)
+        self.download_status_panel.pack_propagate(False)
+
+        self.download_status_title = ctk.CTkLabel(
+            self.download_status_panel,
+            text="Estado de descarga",
+            font=FONTS["label"],
+            text_color=COLORS["text"],
+        )
+        self.download_status_title.pack(anchor="w", padx=14, pady=(10, 3))
+
+        self.download_status_line_1 = ctk.CTkLabel(
+            self.download_status_panel,
+            text="Listo para descargar.",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            width=580,
+            anchor="w",
+            justify="left",
+            wraplength=580,
+        )
+        self.download_status_line_1.pack(anchor="w", fill="x", padx=14)
+
+        self.download_status_line_2 = ctk.CTkLabel(
+            self.download_status_panel,
+            text="",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            width=580,
+            anchor="w",
+            justify="left",
+            wraplength=580,
+        )
+        self.download_status_line_2.pack(anchor="w", fill="x", padx=14, pady=(4, 0))
 
         self.platform_format_row = ctk.CTkFrame(self.controls_panel, fg_color="transparent")
         self.platform_format_row.pack(anchor="w", pady=(0, 10))
@@ -443,7 +495,7 @@ class DownloaderApp(ctk.CTk):
             title="Análisis musical",
             icon="icon:analysis",
             subtitle="Automático: analiza canciones nuevas y guarda BPM/tonalidad en caché.",
-            start_expanded=True
+            start_expanded=False
         )
         self.analysis_frame.pack(fill="x", padx=8, pady=(0, 12))
         body = self.analysis_frame.body
@@ -517,6 +569,7 @@ class DownloaderApp(ctk.CTk):
             get_library_files=lambda: list(self.player.library_files) if hasattr(self, "player") else [],
             log_callback=self.log,
             on_mixer_play_start=self.stop_audio_for_stems,
+            on_send_stem_to_editor=self.send_stem_to_editor,
             audio_session=self.audio_session,
         )
         self.stem_separator_panel.pack(fill="x")
@@ -667,6 +720,33 @@ class DownloaderApp(ctk.CTk):
         if hasattr(self, "player"):
             self.player.set_library_folder(self.output_folder, auto_load_latest=False)
 
+    def send_stem_to_editor(self, stem_path: str, stem_name: str | None = None):
+        if not stem_path or not os.path.exists(stem_path):
+            self.log("No se pudo enviar el stem al editor: archivo no disponible.")
+            return
+
+        try:
+            if hasattr(self, "stem_separator_panel"):
+                results_panel = getattr(self.stem_separator_panel, "results_panel", None)
+                if results_panel:
+                    results_panel.pause()
+        except Exception as e:
+            log_exception("[APP] Error pausando mixer antes de abrir stem en editor", e)
+
+        try:
+            if hasattr(self, "player"):
+                self.player.pause_audio()
+        except Exception:
+            pass
+
+        if not hasattr(self, "track_editor"):
+            return
+
+        export_folder = os.path.dirname(stem_path)
+        self.track_editor.open_file_from_stem(stem_path, export_folder=export_folder)
+        label = stem_name or os.path.basename(stem_path)
+        self.log(f"Stem enviado al editor: {label} -> {stem_path}")
+
     def _build_player_card(self):
         self.player = IntegratedPlayer(
             self.bottom_player_container,
@@ -754,8 +834,13 @@ class DownloaderApp(ctk.CTk):
     def _log_safe(self, text: str):
         self.log_panel.write(text)
 
-    def show_info(self, title: str, text: str):
-        self.after(0, lambda: messagebox.showinfo(title, text))
+    def show_info(self, title: str, text: str, on_close=None):
+        def show():
+            messagebox.showinfo(title, text)
+            if callable(on_close):
+                on_close()
+
+        self.after(0, show)
 
     def show_error(self, title: str, text: str):
         self.after(0, lambda: messagebox.showerror(title, text))
@@ -773,6 +858,51 @@ class DownloaderApp(ctk.CTk):
 
     def reset_progress(self):
         self.after(0, lambda: self.download_circle.reset())
+        self.set_download_status("idle")
+
+    def _short_download_name(self, file_path: str | None, fallback: str = "archivo") -> str:
+        if not file_path:
+            return fallback
+        name = os.path.basename(str(file_path))
+        if name.endswith(".part"):
+            name = name[:-5]
+        if len(name) > 58:
+            return name[:27] + "..." + name[-27:]
+        return name
+
+    def set_download_status(self, stage: str, name: str | None = None, selected_format: str | None = None):
+        if name:
+            self._download_display_name = self._short_download_name(name)
+        if selected_format:
+            self._download_selected_format = selected_format
+        self._download_stage = stage
+
+        def update():
+            current_name = self._download_display_name or "archivo"
+            fmt = self._download_selected_format or self.format_var.get()
+
+            if stage == "idle":
+                self.download_status_line_1.configure(text="Listo para descargar.", text_color=COLORS["muted"])
+                last_text = (
+                    f"Última descarga: {self._last_session_download_name}"
+                    if self._last_session_download_name
+                    else "Última descarga: todavía no hay descargas en esta sesión."
+                )
+                self.download_status_line_2.configure(text=last_text, text_color=COLORS["muted"])
+            elif stage == "downloading":
+                self.download_status_line_1.configure(text=f"Descargando: {current_name}", text_color=COLORS["text"])
+                self.download_status_line_2.configure(text="Esperando procesamiento final...", text_color=COLORS["muted"])
+            elif stage == "downloaded":
+                self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
+                self.download_status_line_2.configure(text=f"Convirtiendo a: {fmt}", text_color=COLORS["text"])
+            elif stage == "finished":
+                self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
+                self.download_status_line_2.configure(text=f"Listo en formato: {fmt}", text_color=COLORS["success"])
+            elif stage == "error":
+                self.download_status_line_1.configure(text=f"Error descargando: {current_name}", text_color=COLORS["danger"])
+                self.download_status_line_2.configure(text="", text_color=COLORS["muted"])
+
+        self.after(0, update)
 
     def set_analysis_result(self, bpm="—", key="—", camelot="—"):
         def update():
@@ -810,6 +940,9 @@ class DownloaderApp(ctk.CTk):
 
         self.set_download_button_state(False)
         self.reset_progress()
+        self._download_display_name = ""
+        self._download_selected_format = selected_format
+        self.set_download_status("downloading", name="archivo", selected_format=selected_format)
         self._last_download_progress_ui = 0.0
         self._last_download_progress_value = -1.0
 
@@ -827,7 +960,6 @@ class DownloaderApp(ctk.CTk):
         thread.start()
 
     def download_thread(self, platform: str, url: str, selected_format: str):
-        download_perf_start = now_perf()
         try:
             self.log("Descargando con la mejor calidad disponible para ese formato...")
             perf_log("download.thread_started", platform=platform, selected_format=selected_format)
@@ -848,6 +980,9 @@ class DownloaderApp(ctk.CTk):
 
             self.set_progress(1)
             self.last_downloaded_file = downloaded_file
+            if downloaded_file:
+                self._last_session_download_name = self._short_download_name(downloaded_file)
+                self.set_download_status("finished", name=downloaded_file, selected_format=selected_format)
 
             self.log("DESCARGA COMPLETADA CON ÉXITO")
             self.log(f"Guardado en: {output_path}")
@@ -864,9 +999,14 @@ class DownloaderApp(ctk.CTk):
                     "No cargo una canción anterior para evitar errores."
                 )
 
-            self.show_info("Completado", f"Descarga completada.\n\nGuardado en:\n{output_path}")
+            self.show_info(
+                "Completado",
+                f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                on_close=self.reset_progress,
+            )
 
         except Exception as e:
+            self.set_download_status("error")
             self.handle_download_error(e)
 
         finally:
@@ -876,6 +1016,9 @@ class DownloaderApp(ctk.CTk):
         status = d.get("status")
 
         if status == "downloading":
+            filename = d.get("filename") or d.get("tmpfilename")
+            if filename and self._short_download_name(filename) != self._download_display_name:
+                self.set_download_status("downloading", name=filename)
             downloaded = d.get("downloaded_bytes", 0)
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             progress = (downloaded / total) if total else 0.0
@@ -893,6 +1036,9 @@ class DownloaderApp(ctk.CTk):
             self.set_progress(progress)
 
         elif status == "finished":
+            filename = d.get("filename") or d.get("tmpfilename")
+            if filename:
+                self.set_download_status("downloaded", name=filename)
             self._last_download_progress_ui = now_perf()
             self._last_download_progress_value = 1.0
             self.set_progress(1)

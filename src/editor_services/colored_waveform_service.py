@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import time
 import wave
 
 try:
@@ -65,7 +66,7 @@ def _normalize(values: list[dict]) -> list[dict]:
     return out
 
 
-def build_colored_waveform_values(file_path: str, bars: int = 640) -> list[dict]:
+def build_colored_waveform_values(file_path: str, bars: int = 640, *, cooperative: bool = True) -> list[dict]:
     """
     Waveform visual por bandas: low/mid/high/peak normalizados 0..1.
 
@@ -95,6 +96,8 @@ def build_colored_waveform_values(file_path: str, bars: int = 640) -> list[dict]
         values: list[dict] = []
 
         for index in range(bars):
+            if cooperative and index and index % 32 == 0:
+                time.sleep(0.001)
             start = index * chunk_size
             chunk = samples[start : start + chunk_size]
             if chunk.size <= 0:

@@ -1,14 +1,16 @@
-DescargadorLocal
+# Autoría
 
-Desarrollador:
+Aplicación: FastSamplerDownloaderEditor (FSDLE)
+
+Desarrollador principal:
 Adrian Oton
 
 Autoría:
 Esta aplicación ha sido diseñada y desarrollada por Adrian Oton.
 
-Copyright:
-© 2026 Adrian Oton. Todos los derechos reservados.
+Licencia:
+Este proyecto se publica como software gratuito y de código abierto bajo licencia MIT.
+Puedes usarlo, copiarlo, modificarlo, publicarlo y redistribuirlo respetando los términos de la licencia incluida en `LICENSE`.
 
-Notas:
-Queda prohibida la redistribución, modificación o publicación de esta aplicación
-sin permiso expreso del autor, salvo que el autor indique otra licencia.
+Aviso:
+El software se entrega "tal cual", sin garantía. El usuario es responsable del uso que haga de la herramienta y de respetar los derechos de autor, licencias y condiciones de las plataformas de origen.

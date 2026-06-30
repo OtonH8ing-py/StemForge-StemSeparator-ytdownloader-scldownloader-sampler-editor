@@ -9,8 +9,8 @@ from ..app_logger import log_to_file
 from ..task_manager import TaskManager, TaskJob
 from .stem_models import StemMode, StemModelRegistry
 from .stem_paths import build_stem_output_dir
-from .backends.mock_backend import MockStemBackend
 from .backends.demucs_backend import DemucsBackend, DemucsProbeResult
+from .backends.mdx_backend import MDXBackend, MDXProbeResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +19,7 @@ class StemJobRequest:
     output_root: str
     model_id: str
     mode: StemMode
+    options: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,20 +33,34 @@ class StemService:
     """
     Servicio central de separación de stems.
 
-    v36.0:
-    - Solo backend mock.
-    - Usa TaskManager para validar flujo sin bloquear UI.
-    - No instala ni ejecuta modelos pesados todavía.
+    Servicio central de separación de stems.
+    Usa TaskManager para ejecutar Demucs y MDXNet sin bloquear la interfaz.
     """
 
     def __init__(self, task_manager: TaskManager):
         self.task_manager = task_manager
         self.models = StemModelRegistry()
         self.backends = {
-            "mock": MockStemBackend(),
             "demucs": DemucsBackend(),
+            "mdx": MDXBackend(),
         }
 
+
+
+    def probe_mdx(self) -> MDXProbeResult:
+        backend = self.backends.get("mdx")
+        if not isinstance(backend, MDXBackend):
+            raise RuntimeError("Backend MDX no está registrado")
+        return backend.probe()
+
+    def mdx_status_line(self) -> str:
+        backend = self.backends.get("mdx")
+        if not isinstance(backend, MDXBackend):
+            return "MDX: backend no registrado"
+        try:
+            return backend.status_line()
+        except Exception as exc:
+            return f"MDX: error al comprobar instalación · {exc}"
 
     def probe_demucs(self) -> DemucsProbeResult:
         backend = self.backends.get("demucs")
@@ -81,10 +96,9 @@ class StemService:
         model = self.models.get(request.model_id)
         if model is None:
             raise ValueError(f"Modelo no encontrado: {request.model_id}")
-        # Demo/mock está siempre disponible.
         # Demucs se deja seleccionar aunque el registro ponga installed=False:
         # el backend hace probe real de .venv_demucs/.venv app y muestra error claro si falta.
-        if not model.installed and model.backend != "demucs":
+        if not model.installed and model.backend not in ("demucs", "mdx"):
             raise ValueError(f"Modelo no instalado todavía: {model.name}")
 
         backend = self.backends.get(model.backend)
@@ -109,7 +123,7 @@ class StemService:
             },
         )
 
-    def build_request(self, audio_path: str, output_root: str, model_id: str) -> StemJobRequest:
+    def build_request(self, audio_path: str, output_root: str, model_id: str, options: dict | None = None) -> StemJobRequest:
         model = self.models.get(model_id)
         if model is None:
             raise ValueError(f"Modelo no encontrado: {model_id}")
@@ -118,15 +132,20 @@ class StemService:
             output_root=output_root,
             model_id=model_id,
             mode=model.mode,
+            options=options or {},
         )
 
     @staticmethod
-    def write_manifest(request: StemJobRequest, stems: list[str]) -> StemJobResult:
-        output_dir = build_stem_output_dir(request.output_root, request.audio_path)
+    def write_manifest(request: StemJobRequest, stems: list[str], output_dir: str | Path | None = None) -> StemJobResult:
+        output_dir = Path(output_dir) if output_dir is not None else build_stem_output_dir(request.output_root, request.audio_path)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        manifest_path = output_dir / "stems_manifest_v36_0.json"
-        engine = "demucs" if "demucs" in request.model_id.lower() else "mock"
+        manifest_path = output_dir / "stems_manifest_v36_13_3.json"
+        engine = "unknown"
+        if "demucs" in request.model_id.lower():
+            engine = "demucs"
+        elif "mdx" in request.model_id.lower():
+            engine = "mdx"
         stem_files = {
             stem: str(output_dir / f"{stem}.wav")
             for stem in stems
@@ -134,12 +153,13 @@ class StemService:
         }
 
         data = {
-            "version": "v36.10-real-stem-waveforms",
+            "version": "v36.13.3-mdx-audio-separator",
             "engine": engine,
-            "note": "Contiene stems reales si engine=demucs; mock si se usa modo demo.",
+            "note": "Contiene stems reales por backend. Soporta Demucs y MDXNet en carpetas separadas.",
             "source": str(request.audio_path),
             "model_id": request.model_id,
             "mode": request.mode.value,
+            "options": request.options or {},
             "stems": stems,
             "stem_files": stem_files,
             "created_at": time.time(),

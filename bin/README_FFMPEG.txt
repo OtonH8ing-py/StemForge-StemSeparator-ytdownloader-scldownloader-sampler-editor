@@ -1,11 +1,15 @@
-Coloca aquí los ejecutables de FFmpeg para hacer la app portable:
+# FFmpeg / FFprobe
 
-ffmpeg.exe
-ffprobe.exe
+Para ejecutar desde código fuente puedes usar una de estas opciones:
 
-Debe quedar:
+1. Instalar FFmpeg en el sistema y tener `ffmpeg`/`ffprobe` disponibles en el PATH.
+2. Colocar aquí binarios compatibles con tu sistema.
 
-DescargadorLocal/bin/ffmpeg.exe
-DescargadorLocal/bin/ffprobe.exe
+En Windows, si quieres un portable/instalador completo, deben existir:
 
-No se incluyen en este ZIP.
+```text
+bin/ffmpeg.exe
+bin/ffprobe.exe
+```
+
+Los binarios de FFmpeg no se suben al repositorio como archivos normales. Para distribución pública, inclúyelos dentro del ZIP/instalador publicado en GitHub Releases si la licencia del build usado lo permite.

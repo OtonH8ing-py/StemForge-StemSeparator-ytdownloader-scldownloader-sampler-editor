@@ -33,7 +33,7 @@ class CollapsibleLog(ctk.CTkFrame):
 
         self.title = ctk.CTkLabel(
             self.header,
-            text="🧾 Registro",
+            text="Registro",
             font=FONTS["section"],
             text_color=COLORS["text"],
         )

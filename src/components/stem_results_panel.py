@@ -22,15 +22,18 @@ except Exception:
 from ..theme import COLORS, FONTS
 from ..utils import open_folder, format_time, ensure_dir
 from .icon_loader import IconStore
-from .icon_button import IconButton
 from .fast_transport_button import FastTransportButton
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
+from ..app_logger import get_subprocess_creationflags, get_subprocess_startupinfo
+from ..app_logger import log_to_file
 from ..app_cache import load_colored_waveform_cache, save_colored_waveform_cache
 from ..editor_services.colored_waveform_service import (
     COLORED_WAVEFORM_VERSION,
     build_colored_waveform_values,
 )
 from ..editor_services.waveform_image_renderer import WAVEFORM_RENDER_VERSION, render_colored_waveform_image
+
+WAVEFORM_WORKER_SEMAPHORE = threading.Semaphore(1)
 
 
 @dataclass(slots=True)
@@ -87,6 +90,8 @@ class StemWaveformCanvas(ctk.CTkCanvas):
             return ("#ff7a1a", "#ffd166", "#fff0a3", "#533018")
         if "bass" in name or "bajo" in name:
             return ("#2f80ff", "#35d0ff", "#b5f3ff", "#17365f")
+        if name.startswith("no_"):
+            return ("#1d5cff", "#12b886", "#ffd166", "#273344")
         if "other" in name or "instrumental" in name:
             return ("#8e5cff", "#24f2a1", "#ffd166", "#2f285f")
         return ("#1d5cff", "#12b886", "#f59f00", "#273344")
@@ -207,7 +212,7 @@ class StemWaveformCanvas(ctk.CTkCanvas):
                 for i in range(bars)
             ]
 
-        # Mantiene el estilo visual de barras minimalistas que gustaba en la demo,
+        # Mantiene el estilo visual de barras minimalistas,
         # pero con amplitud real si hay WAV.
         for i, value in enumerate(values):
             shape = max(0.015, min(1.0, float(value)))
@@ -366,7 +371,6 @@ def _build_wav_peaks(file_path: str | None, target_peaks: int = 420) -> list[flo
     try:
         with wave.open(str(path), "rb") as wf:
             frames = max(1, wf.getnframes())
-            channels = max(1, wf.getnchannels())
             sampwidth = wf.getsampwidth()
             chunk_frames = max(1, frames // max(32, target_peaks))
 
@@ -461,16 +465,18 @@ def _get_wav_duration(file_path: str | None) -> float | None:
 class StemTrackRow(ctk.CTkFrame):
     CONTROL_PANEL_WIDTH = 220
 
-    def __init__(self, master, state: StemRowState, on_change=None):
+    def __init__(self, master, state: StemRowState, on_change=None, on_send_to_editor=None):
         super().__init__(master, fg_color=COLORS["card_2"], corner_radius=14, height=82)
         self.pack_propagate(False)
         self.state = state
         self.on_change = on_change or (lambda **kwargs: None)
+        self.on_send_to_editor = on_send_to_editor or (lambda _path, _stem: None)
         self.is_audible = True
         self._last_visual_audible = None
         self._last_volume_label_value = int(self.state.volume * 100)
         self._last_button_state = None
         self._colored_waveform_token = None
+        self._plain_waveform_token = None
         self._build_ui()
 
     def _build_ui(self):
@@ -501,8 +507,23 @@ class StemTrackRow(ctk.CTkFrame):
         )
         self.solo_button.pack(side="left", padx=(0, 8))
 
+        self.edit_button = ctk.CTkButton(
+            top,
+            text="Editar",
+            width=54,
+            height=24,
+            command=self.send_to_editor,
+            state="normal" if self.state.file_path else "disabled",
+            fg_color=COLORS["accent_soft"],
+            hover_color=COLORS["accent_soft_2"],
+            text_color=COLORS["accent"],
+            corner_radius=8,
+            font=("Arial", 11, "bold"),
+        )
+        self.edit_button.pack(side="right", padx=(6, 0))
+
         self.name_label = ctk.CTkLabel(top, text=self._display_name(), font=("Arial", 13, "bold"), text_color=COLORS["text"], anchor="w")
-        self.name_label.pack(side="left")
+        self.name_label.pack(side="left", fill="x", expand=True)
 
         volrow = ctk.CTkFrame(controls_inner, fg_color="transparent")
         volrow.pack(fill="x")
@@ -524,11 +545,42 @@ class StemTrackRow(ctk.CTkFrame):
             outer,
             self.state.name,
             height=76,
-            peaks=_build_wav_peaks(self.state.file_path),
+            peaks=[],
         )
         self.waveform.pack(side="left", fill="x", expand=True)
+        self._start_plain_waveform_worker()
         self._start_colored_waveform_worker()
         self._refresh_buttons()
+
+    def _start_plain_waveform_worker(self):
+        if not self.state.file_path:
+            return
+        token = hashlib.sha1((str(self.state.file_path) + ":plain").encode("utf-8", errors="ignore")).hexdigest()
+        self._plain_waveform_token = token
+        threading.Thread(
+            target=self._plain_waveform_worker,
+            args=(self.state.file_path, token),
+            daemon=True,
+        ).start()
+
+    def _plain_waveform_worker(self, file_path: str, token: str):
+        with WAVEFORM_WORKER_SEMAPHORE:
+            values = _build_wav_peaks(file_path)
+        if not values:
+            return
+        try:
+            self.after(0, lambda v=values, t=token: self._apply_plain_waveform(v, t))
+        except Exception:
+            pass
+
+    def _apply_plain_waveform(self, values: list[float], token: str):
+        if token != self._plain_waveform_token:
+            return
+        try:
+            if not self.waveform.colored_peaks:
+                self.waveform.set_peaks(values)
+        except Exception:
+            pass
 
     def _start_colored_waveform_worker(self):
         if not self.state.file_path:
@@ -542,7 +594,8 @@ class StemTrackRow(ctk.CTkFrame):
         ).start()
 
     def _colored_waveform_worker(self, file_path: str, token: str):
-        values = _build_colored_wav_peaks(file_path)
+        with WAVEFORM_WORKER_SEMAPHORE:
+            values = _build_colored_wav_peaks(file_path)
         if not values:
             return
         try:
@@ -575,6 +628,11 @@ class StemTrackRow(ctk.CTkFrame):
             self.state.muted = False
         self._refresh_buttons()
         self.on_change(reason="button")
+
+    def send_to_editor(self):
+        if not self.state.file_path:
+            return
+        self.on_send_to_editor(self.state.file_path, self.state.name)
 
     def on_volume(self, value):
         self.state.volume = float(value) / 100.0
@@ -883,7 +941,15 @@ class StemStreamMixer:
                 str(target),
             ]
             try:
-                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                subprocess.run(
+                    cmd,
+                    check=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    creationflags=get_subprocess_creationflags(),
+                    startupinfo=get_subprocess_startupinfo(),
+                )
             except Exception as exc:
                 self._log(f"[STEMS_AUDIO] No se pudo preparar stem {stem}: {exc}")
                 return False
@@ -1178,10 +1244,11 @@ class StemResultsPanel(ctk.CTkFrame):
     TRACK_LEFT_OFFSET = 246
     TRACK_RIGHT_OFFSET = 12
 
-    def __init__(self, master, log_callback=None, on_play_start=None, audio_session=None):
+    def __init__(self, master, log_callback=None, on_play_start=None, audio_session=None, on_send_stem_to_editor=None):
         super().__init__(master, fg_color="transparent")
         self.log_callback = log_callback or (lambda text: None)
         self.on_play_start = on_play_start or (lambda: None)
+        self.on_send_stem_to_editor = on_send_stem_to_editor or (lambda _path, _stem: None)
         self.audio_session = audio_session
         self.audio_engine = StemStreamMixer(log_callback=self.log_callback)
         self.icons = IconStore()
@@ -1224,7 +1291,7 @@ class StemResultsPanel(ctk.CTkFrame):
     def _start_audio_prepare(self, *, autoplay: bool = False):
         if not self.audio_engine.available():
             self._audio_prepare_ready = False
-            self._set_audio_status("Audio: ondas demo")
+            self._set_audio_status("Audio: no disponible")
             return
 
         if self.audio_engine.is_prepared():
@@ -1285,6 +1352,11 @@ class StemResultsPanel(ctk.CTkFrame):
         self._current_transport_visual = desired
 
         if hasattr(self.play_button, "set_playing"):
+            self.play_button.configure(
+                fg_color=COLORS["text_strong"],
+                hover_color="#DCE3EB",
+                icon_color=COLORS["bg"],
+            )
             self.play_button.set_playing(playing)
             return
 
@@ -1346,7 +1418,7 @@ class StemResultsPanel(ctk.CTkFrame):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", pady=(6, 2))
         ctk.CTkLabel(header, text="Mixer de stems", font=("Arial", 16, "bold"), text_color=COLORS["text"]).pack(side="left")
-        status_text = "WAV reales" if self._using_real_waveforms else "ondas demo"
+        status_text = "WAV reales" if self._using_real_waveforms else "onda de referencia"
         status_color = COLORS["accent"] if self._using_real_waveforms else COLORS["muted"]
         ctk.CTkLabel(
             header,
@@ -1356,7 +1428,7 @@ class StemResultsPanel(ctk.CTkFrame):
         ).pack(side="left", padx=(6, 0))
         self.audio_status_label = ctk.CTkLabel(
             header,
-            text="Audio: preparando..." if self.audio_engine.available() else "Audio: ondas demo",
+            text="Audio: preparando..." if self.audio_engine.available() else "Audio: no disponible",
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -1428,17 +1500,17 @@ class StemResultsPanel(ctk.CTkFrame):
 
         self.play_button = FastTransportButton(
             transport_inner,
-            width=44,
+            width=32,
             height=32,
             command=self.toggle_play,
             mode="play",
-            fg_color=COLORS["accent"],
-            hover_color=COLORS["accent_hover"],
+            fg_color=COLORS["text_strong"],
+            hover_color="#DCE3EB",
             icon_color=COLORS["bg"],
-            corner_radius=14,
+            corner_radius=16,
             border_width=0,
         )
-        self.play_button.pack(side="left", padx=(0, 8))
+        self.play_button.pack(side="left", padx=(0, 7))
 
         try:
             stop_icon = self.icons.get("stop", size=(15, 15), variant="white")
@@ -1447,7 +1519,7 @@ class StemResultsPanel(ctk.CTkFrame):
 
         self.stop_button = FastTransportButton(
             transport_inner,
-            width=38,
+            width=32,
             height=32,
             command=self.stop,
             mode="stop",
@@ -1455,10 +1527,12 @@ class StemResultsPanel(ctk.CTkFrame):
             text="" if stop_icon is not None else "■",
             fg_color=COLORS["card_2"],
             hover_color=COLORS["card_hover"],
-            text_color=COLORS["text"],
-            corner_radius=14,
+            icon_color=COLORS["accent"],
+            text_color=COLORS["accent"],
+            corner_radius=16,
             font=("Arial", 14, "bold"),
-            border_width=0,
+            border_width=1,
+            border_color=COLORS["border"],
         )
         self._stop_icon_ref = stop_icon
         self.stop_button.pack(side="left", padx=(0, 8))
@@ -1494,6 +1568,7 @@ class StemResultsPanel(ctk.CTkFrame):
                 self,
                 StemRowState(name=stem, file_path=stem_paths.get(stem)),
                 on_change=self._on_row_change,
+                on_send_to_editor=self.on_send_stem_to_editor,
             )
             row.waveform.set_viewport(
                 duration=self.duration,
@@ -1510,6 +1585,35 @@ class StemResultsPanel(ctk.CTkFrame):
         self._update_mix_state_snapshot()
         self._refresh_all_rows()
         self._start_audio_prepare()
+
+    def _add_next_stem_row(self):
+        pending = getattr(self, "_pending_stems", [])
+        if not pending:
+            self._update_mix_state_snapshot()
+            self._refresh_all_rows()
+            self._start_audio_prepare()
+            return
+
+        stem = pending.pop(0)
+        stem_paths = getattr(self, "_pending_stem_paths", {})
+        row_start = time.perf_counter()
+        row = StemTrackRow(
+            self,
+            StemRowState(name=stem, file_path=stem_paths.get(stem)),
+            on_change=self._on_row_change,
+            on_send_to_editor=self.on_send_stem_to_editor,
+        )
+        row.waveform.set_viewport(
+            duration=self.duration,
+            view_start=0.0,
+            view_duration=self.duration,
+        )
+        row.pack(fill="x", pady=(0, 4))
+        self.rows.append(row)
+        self._update_mix_state_snapshot()
+        self._refresh_all_rows()
+        log_to_file(f"[STEMS] mixer row added stem={stem} elapsed={time.perf_counter() - row_start:.3f}s remaining={len(pending)}")
+        self.after(25, self._add_next_stem_row)
 
     def toggle_play(self):
         if self.is_playing:
@@ -1631,6 +1735,8 @@ class StemResultsPanel(ctk.CTkFrame):
                 stderr=subprocess.PIPE,
                 text=True,
                 check=False,
+                creationflags=get_subprocess_creationflags(),
+                startupinfo=get_subprocess_startupinfo(),
             )
             if completed.returncode != 0 or not Path(output_path).exists():
                 error = (completed.stderr or completed.stdout or "FFmpeg no genero el archivo.").strip()

@@ -2,8 +2,12 @@
 .venv/
 venv/
 env/
+.venv_demucs/
+venv_demucs/
+.venv_mdx/
+venv_mdx/
 __pycache__/
-*.pyc
+*.py[cod]
 *.pyo
 *.pyd
 
@@ -12,16 +16,23 @@ build/
 dist/
 portable_prueba/
 installer_output/
+*.spec
 *.spec.bak
 *.manifest
+*.exe
+*.msi
+*.iss.tmp
 
 # Logs y temporales
 *.log
 *.tmp
 *.temp
+temp/
 .cache/
 .cache*/
+.ruff_cache/
 analysis_cache.json
+docs/*.tmp
 
 # Archivos sensibles
 cookies.txt
@@ -37,7 +48,7 @@ cookies.txt
 .DS_Store
 Thumbs.db
 
-# Audios, vídeos y pruebas personales
+# Audios, videos y pruebas personales
 *.mp3
 *.wav
 *.flac
@@ -49,26 +60,34 @@ Thumbs.db
 # FFmpeg binarios
 bin/ffmpeg.exe
 bin/ffprobe.exe
-# Entornos Python locales
-.venv_demucs/
-venv_demucs/
-# Python cache
-*.py[cod]
-# Build / packaging
-# Logs
-app.log
+
 # Audio/stem generated output
 demucs_test/
 separated/
 Stems/
 **/Stems/
+
 # Local Python installers/downloads
 python-*.exe
 Python-*.tgz
 
 # Zips temporales / builds locales
 *.zip
-*.exe
-*.msi
-*.iss.tmp
-*.spec
+
+# Modelos pesados
+models/*
+!models/.gitkeep
+!models/mdx/
+models/mdx/*
+!models/mdx/.gitkeep
+!models/mdx/README_MDX_MODELS.txt
+*.onnx
+*.pth
+*.ckpt
+*.safetensors
+
+*.dmg
+*.pkg
+*.app
+*.pyc
+scripts/*.tmp

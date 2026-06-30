@@ -133,6 +133,19 @@ def get_subprocess_creationflags() -> int:
     return 0
 
 
+def get_subprocess_startupinfo():
+    """
+    Refuerzo para apps PyInstaller --windowed: oculta ventanas de consola
+    fugaces incluso cuando el ejecutable hijo intenta crear una.
+    """
+    if os.name != "nt":
+        return None
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = 0
+    return startupinfo
+
+
 def run_subprocess_hidden(command: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
     """
     Ejecuta procesos externos sin ventana CMD en Windows y capturando error para log.
@@ -150,6 +163,7 @@ def run_subprocess_hidden(command: list[str], timeout: float | None = None) -> s
             errors="replace",
             timeout=timeout,
             creationflags=get_subprocess_creationflags(),
+            startupinfo=get_subprocess_startupinfo(),
         )
         elapsed = time.perf_counter() - start
         log_to_file(f"[SUBPROCESS] END returncode={result.returncode} elapsed={elapsed:.2f}s")

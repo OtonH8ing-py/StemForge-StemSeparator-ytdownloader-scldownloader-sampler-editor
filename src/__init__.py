@@ -1,1 +1,1 @@
-__version__ = "0.6.13.0-waveform-pro"
+__version__ = "0.6.14.0-rc1"

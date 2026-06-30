@@ -1,36 +1,69 @@
-# Checklist manual antes de commit - Stems/Demucs
+# Checklist pre-commit: Stems
 
-1. Abrir app con `.venv` principal:
-   ```powershell
-   .\.venv\Scripts\activate
-   python app.py
-   ```
+Versión objetivo: `0.6.14.0-rc1`
 
-2. Reproductor inferior:
-   - cargar una canción;
-   - play/pause rápido;
-   - seek en barra;
-   - siguiente/anterior.
+## Git
 
-3. Editor:
-   - abrir editor;
-   - cargar la canción actual;
-   - play/pause en editor;
-   - volver al reproductor.
+Antes de commitear:
 
-4. Stems demo:
-   - abrir separador;
-   - usar demo Voz/Instrumental;
-   - confirmar que pinta waveforms demo;
-   - play/pause visual del mixer.
+```bash
+git status
+```
 
-5. Demucs:
-   - pulsar `Comprobar Demucs`;
-   - confirmar que usa `venv_demucs`;
-   - ejecutar `Demucs htdemucs (real)` con canción corta;
-   - confirmar `WAV reales`;
-   - confirmar playheads por pista visibles y sincronizados.
+No subir:
 
-6. Cierre:
-   - cerrar app tras tarea completada;
-   - revisar que no haya traceback en terminal.
+- `.venv_demucs/`
+- `.venv_mdx/`
+- `Stems/`
+- `separated/`
+- `temp/`
+- modelos `.onnx`, `.pth`, `.ckpt`, `.safetensors`
+- binarios `ffmpeg.exe` / `ffprobe.exe`
+- `__pycache__/` o `*.pyc`
+
+## Demucs
+
+Comprobar:
+
+```powershell
+.\.venv_demucs\Scripts\python.exe -m demucs --help
+```
+
+La app debe detectar:
+
+- Demucs real.
+- Modo 4 stems.
+- Modo vocal/instrumental.
+
+## MDXNet
+
+Comprobar:
+
+```powershell
+.\.venv_mdx\Scripts\python.exe -c "from audio_separator.separator import Separator; import onnxruntime; print('MDX OK')"
+```
+
+La app debe detectar:
+
+- `.venv_mdx`.
+- `audio-separator`.
+- `onnxruntime` o `onnxruntime-gpu`.
+- al menos un modelo en `models/mdx/`.
+
+## Salidas esperadas
+
+Demucs:
+
+```text
+Stems/<canción>/Demucs/vocals.wav
+Stems/<canción>/Demucs/drums.wav
+Stems/<canción>/Demucs/bass.wav
+Stems/<canción>/Demucs/other.wav
+```
+
+MDXNet:
+
+```text
+Stems/<canción>/MDXNet/vocals.wav
+Stems/<canción>/MDXNet/instrumental.wav
+```

@@ -1,7 +1,5 @@
 import os
 import subprocess
-from pathlib import Path
-
 from .config import VALID_MEDIA_EXTENSIONS
 from .app_logger import get_subprocess_creationflags, log_to_file
 

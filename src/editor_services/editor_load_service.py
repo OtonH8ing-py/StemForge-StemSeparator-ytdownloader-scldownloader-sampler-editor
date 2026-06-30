@@ -8,15 +8,9 @@ from ..app_cache import (
     ensure_preview_wav,
     get_audio_duration_fast,
     load_waveform_cache,
-    save_waveform_cache,
     load_colored_waveform_cache,
-    save_colored_waveform_cache,
 )
-from .waveform_service import build_waveform_values
-from .colored_waveform_service import (
-    COLORED_WAVEFORM_VERSION,
-    build_colored_waveform_values,
-)
+from .colored_waveform_service import COLORED_WAVEFORM_VERSION
 
 EDITOR_COLORED_WAVEFORM_BARS = 4096
 
@@ -70,33 +64,15 @@ class EditorLoadService:
             )
 
         colored_start = time.perf_counter()
-        if colored_waveform_values is None:
-            colored_waveform_values = build_colored_waveform_values(
-                preview_wav,
-                bars=EDITOR_COLORED_WAVEFORM_BARS,
-            )
-            save_colored_waveform_cache(
-                file_path,
-                colored_waveform_values,
-                bars=EDITOR_COLORED_WAVEFORM_BARS,
-                version=COLORED_WAVEFORM_VERSION,
-            )
-            colored_waveform_generated = True
-            log_to_file(
-                f"[EDITOR] colored waveform generated in {time.perf_counter() - colored_start:.2f}s"
-            )
-        else:
+        if colored_waveform_values is not None:
             log_to_file(
                 f"[EDITOR] colored waveform cache hit in {time.perf_counter() - colored_start:.2f}s"
             )
+        else:
+            log_to_file("[EDITOR] colored waveform cache miss; deferred async generation")
 
-        if waveform_values is None and not colored_waveform_values:
-            waveform_values = build_waveform_values(preview_wav)
-            save_waveform_cache(file_path, waveform_values)
-            waveform_generated = True
-            log_to_file(
-                f"[EDITOR] fallback waveform generated in {time.perf_counter() - waveform_start:.2f}s"
-            )
+        if waveform_values is None:
+            waveform_values = []
 
         return EditorLoadResult(
             file_path=file_path,

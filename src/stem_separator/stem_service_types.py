@@ -9,3 +9,4 @@ class StemJobRequestProtocol(Protocol):
     output_root: str
     model_id: str
     mode: StemMode
+    options: dict | None

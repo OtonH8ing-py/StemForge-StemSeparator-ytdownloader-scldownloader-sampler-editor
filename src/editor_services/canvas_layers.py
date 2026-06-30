@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import tkinter as tk
+from PIL import ImageTk
 
 from ..theme import COLORS
 from ..utils import format_time
+from .waveform_image_renderer import WAVEFORM_RENDER_VERSION, render_colored_waveform_image
 
 
 def clamp(value: float, minimum: float, maximum: float) -> float:
@@ -28,9 +30,12 @@ class EditorCanvasLayers:
 
     def __init__(self, owner):
         self.owner = owner
+        self._image_cache = {}
+        self._image_refs = []
 
     def clear_image_cache(self):
-        return
+        self._image_cache.clear()
+        self._image_refs.clear()
 
     def draw_empty(self):
         o = self.owner
@@ -187,6 +192,43 @@ class EditorCanvasLayers:
 
         if x2 <= x1:
             return
+
+        width = max(1, int(round(x2 - x1)))
+        height = max(1, int(round(o.wave_bottom - o.wave_top)))
+        segment_start = o.x_to_time(x1)
+        segment_end = o.x_to_time(x2)
+        segment_duration = max(0.01, segment_end - segment_start)
+        key = (
+            WAVEFORM_RENDER_VERSION,
+            id(values),
+            len(values),
+            width,
+            height,
+            round(o.duration, 3),
+            round(segment_start, 3),
+            round(segment_duration, 3),
+            bool(selected),
+            getattr(o, "waveform_color_mode", "rgb"),
+        )
+        photo = self._image_cache.get(key)
+        if photo is None:
+            image = render_colored_waveform_image(
+                values,
+                width=width,
+                height=height,
+                duration=o.duration,
+                view_start=segment_start,
+                view_duration=segment_duration,
+                selected=selected,
+                color_mode=getattr(o, "waveform_color_mode", "rgb"),
+            )
+            photo = ImageTk.PhotoImage(image)
+            if len(self._image_cache) > 18:
+                self.clear_image_cache()
+            self._image_cache[key] = photo
+            self._image_refs.append(photo)
+        canvas.create_image(x1, o.wave_top, image=photo, anchor="nw")
+        return
 
         zoom_ratio = (o.duration / o.view_duration) if getattr(o, "view_duration", 0) else 1.0
         source_len = len(values)

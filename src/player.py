@@ -7,7 +7,7 @@ import customtkinter as ctk
 import tkinter as tk
 import pygame
 
-from .config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable, VALID_MEDIA_EXTENSIONS
+from .config import PLAYER_TEMP_FOLDER, VALID_MEDIA_EXTENSIONS
 from .utils import ensure_dir, format_time
 from .app_logger import log_to_file, log_exception
 from .perf_logger import now_perf, perf_log
@@ -768,7 +768,8 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         except Exception as e:
             log_exception("[PLAYER] Error preparando reproductor", e)
-            self.after(0, lambda: self.log(f"Error preparando reproductor: {e}"))
+            message = str(e)
+            self.after(0, lambda: self.log(f"Error preparando reproductor: {message}"))
 
     def _apply_prepared_track(
         self,

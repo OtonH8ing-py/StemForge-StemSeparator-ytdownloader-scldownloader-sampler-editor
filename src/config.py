@@ -4,9 +4,9 @@ from pathlib import Path
 
 APP_NAME = "FastSamplerDownloaderEditor"
 APP_SHORT_NAME = "FSDLE"
-APP_VERSION = "0.6.13.0-waveform-pro"
+APP_VERSION = "0.6.14.0-rc1"
 APP_AUTHOR = "Adrian Oton"
-APP_COPYRIGHT = "© 2026 Adrian Oton. Todos los derechos reservados."
+APP_COPYRIGHT = "© 2026 Adrian Oton. MIT License."
 APP_CONTACT = "adrianoton99@gmail.com"
 
 DEFAULT_OUTPUT_FOLDER = os.path.join(
@@ -79,11 +79,33 @@ def get_app_base_path() -> str:
     return str(Path(__file__).resolve().parent.parent)
 
 
+def get_app_runtime_path() -> str:
+    """
+    Carpeta externa de ejecución.
+
+    En PyInstaller onedir es la carpeta donde está el .exe. La usamos para
+    recursos grandes/copias portables que no conviene meter en _internal,
+    como .venv_demucs y .venv_mdx.
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+
+    return str(Path(__file__).resolve().parent.parent)
+
+
 APP_BASE_PATH = get_app_base_path()
+APP_RUNTIME_PATH = get_app_runtime_path()
 BUNDLED_BIN_DIR = os.path.join(APP_BASE_PATH, "bin")
 
 BUNDLED_FFMPEG_EXE = os.path.join(BUNDLED_BIN_DIR, "ffmpeg.exe")
 BUNDLED_FFPROBE_EXE = os.path.join(BUNDLED_BIN_DIR, "ffprobe.exe")
+
+MODELS_DIR = os.path.join(APP_BASE_PATH, "models")
+MDX_MODELS_DIR = os.path.join(MODELS_DIR, "mdx")
+
+
+def get_mdx_models_dir() -> str:
+    return MDX_MODELS_DIR
 
 
 def get_ffmpeg_location() -> str | None:
@@ -110,6 +132,5 @@ def get_ffmpeg_executable() -> str:
     return "ffmpeg"
 
 
-# Logs de rendimiento.
-# True mientras estemos afinando la app. En una release final estable puede ponerse a False.
-ENABLE_PERF_LOGS = True
+# Logs de rendimiento. Mantener desactivado en builds publicas.
+ENABLE_PERF_LOGS = False

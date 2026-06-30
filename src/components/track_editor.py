@@ -6,7 +6,6 @@ import threading
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
-import pygame
 
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
 from ..utils import ensure_dir, format_time
@@ -16,6 +15,9 @@ from ..editor_services.export_service import EXPORT_FORMATS, get_export_settings
 from ..editor_services.audio_focus_service import EditorAudioFocus
 from ..editor_services.canvas_layers import EditorCanvasLayers
 from ..editor_services.editor_load_service import EditorLoadService, EditorLoadResult
+from ..editor_services.editor_load_service import EDITOR_COLORED_WAVEFORM_BARS
+from ..editor_services.colored_waveform_service import COLORED_WAVEFORM_VERSION, build_colored_waveform_values
+from ..app_cache import save_colored_waveform_cache
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 from .icon_loader import IconStore
@@ -74,6 +76,7 @@ class TrackEditor(SectionCard):
         self.on_track_loaded_for_analysis = on_track_loaded_for_analysis or (lambda path: None)
         self.export_folder = None
         self.load_token = None
+        self.waveform_worker_token = None
         self.is_loading = False
         self.loading_file = None
 
@@ -367,47 +370,6 @@ class TrackEditor(SectionCard):
         self.zoom_hint_label.pack(side="right")
 
         self.waveform_mode_var = tk.StringVar(value="RGB")
-        self.grid_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
-        ctk.CTkButton(
-            self.grid_row,
-            text="Beat aquí",
-            command=lambda: None,
-            width=82,
-            height=28,
-            fg_color=COLORS["card_2"],
-            hover_color=COLORS["card_hover"],
-            text_color=COLORS["text"],
-            corner_radius=10,
-            font=FONTS["small"],
-        ).pack(side="left", padx=(0, 6))
-
-        ctk.CTkButton(
-            self.grid_row,
-            text="1.1 aquí",
-            command=lambda: None,
-            width=72,
-            height=28,
-            fg_color=COLORS["card_2"],
-            hover_color=COLORS["card_hover"],
-            text_color=COLORS["text"],
-            corner_radius=10,
-            font=FONTS["small"],
-        ).pack(side="left", padx=(0, 6))
-
-        ctk.CTkButton(
-            self.grid_row,
-            text="Auto",
-            command=lambda: None,
-            width=56,
-            height=28,
-            fg_color=COLORS["card_2"],
-            hover_color=COLORS["card_hover"],
-            text_color=COLORS["text"],
-            corner_radius=10,
-            font=FONTS["small"],
-        ).pack(side="left", padx=(0, 6))
-
-        self.grid_row.pack_forget()
         self.waveform_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.waveform_row.pack(fill="x", padx=14, pady=(0, 6))
         ctk.CTkLabel(
@@ -586,11 +548,11 @@ class TrackEditor(SectionCard):
 
         self.reset_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
-            text="Usar carpeta trabajo",
+            text="Volver a carpeta principal",
             image=self._get_icon("folder_work", size=(16, 16)),
             compound="left",
             command=self.reset_export_folder,
-            width=150,
+            width=185,
             height=32,
             fg_color=COLORS["card_2"],
             hover_color=COLORS["card_hover"],
@@ -598,7 +560,6 @@ class TrackEditor(SectionCard):
             corner_radius=12,
             font=FONTS["body"],
         )
-        self.reset_export_folder_button.pack(side="right")
 
         self.export_format_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.export_format_row.pack(fill="x", padx=14, pady=(0, 12))
@@ -656,7 +617,27 @@ class TrackEditor(SectionCard):
 
     def refresh_track_selector(self):
         try:
-            files = [p for p in self.get_library_files() if p and os.path.exists(p)]
+            valid_ext = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".webm", ".mp4")
+            files = []
+
+            if self.export_folder and os.path.isdir(self.export_folder):
+                for name in os.listdir(self.export_folder):
+                    path = os.path.join(self.export_folder, name)
+                    if os.path.isfile(path) and name.lower().endswith(valid_ext):
+                        files.append(path)
+                files.sort(key=lambda p: os.path.basename(p).lower())
+            else:
+                files = [p for p in self.get_library_files() if p and os.path.exists(p)]
+
+            deduped_files = []
+            seen_files = set()
+            for path in files:
+                full = os.path.abspath(path)
+                if full in seen_files:
+                    continue
+                seen_files.add(full)
+                deduped_files.append(path)
+            files = deduped_files
 
             if not files:
                 folder = None
@@ -736,7 +717,8 @@ class TrackEditor(SectionCard):
 
     def on_expand_editor(self):
         # Ya NO paramos el reproductor al abrir.
-        self.load_current_track(stop_main=False)
+        self.status_label.configure(text="Abriendo editor...")
+        self.after(60, lambda: self.load_current_track(stop_main=False) if self.is_expanded else None)
 
     def on_collapse_editor(self):
         # Solo paramos el audio del editor si estaba sonando.
@@ -755,11 +737,43 @@ class TrackEditor(SectionCard):
 
         self.load_file(file_path, stop_main=stop_main)
 
-    def load_file(self, file_path: str, stop_main=False):
+    def open_file_from_stem(self, file_path: str, *, export_folder: str | None = None):
+        if not file_path or not os.path.exists(file_path):
+            self.status_label.configure(text="No se pudo abrir el stem en el editor: archivo no disponible.")
+            return
+
+        if export_folder and os.path.isdir(export_folder):
+            self.set_export_folder(export_folder)
+            self.refresh_track_selector()
+
+        if not self.is_expanded:
+            self.body.pack(fill="x", padx=18, pady=(0, 18))
+            self.toggle_button.configure(text="Ocultar ▲")
+            self.is_expanded = True
+
+        self.status_label.configure(text=f"Stem enviado al editor: {os.path.basename(file_path)}")
+        self.load_file(file_path, stop_main=False)
+
+    def load_file(self, file_path: str, stop_main=False, force_reload: bool = False):
         if stop_main:
             self.stop_main_player()
 
         self.schedule_refresh_track_selector()
+
+        if force_reload:
+            self.load_token = uuid.uuid4().hex
+            self.waveform_worker_token = uuid.uuid4().hex
+            self.is_loading = False
+            self.loading_file = None
+            self.is_loaded = False
+            self.preview_file = None
+            self.waveform_values = []
+            self.colored_waveform_values = []
+            try:
+                self.canvas_layers.clear_image_cache()
+            except Exception:
+                pass
+            self.draw_editor_bar()
 
         if self.is_loading:
             try:
@@ -788,6 +802,8 @@ class TrackEditor(SectionCard):
 
         # Si ya está cargado ese mismo archivo, no recalculamos todo.
         if (
+            not force_reload
+            and
             self.is_loaded
             and self.original_file
             and os.path.abspath(self.original_file) == os.path.abspath(file_path)
@@ -802,7 +818,7 @@ class TrackEditor(SectionCard):
         self.is_loading = True
         self.loading_file = file_path
         try:
-            self.on_track_loaded_for_analysis(file_path)
+            self.after(650, lambda p=file_path: self.on_track_loaded_for_analysis(p))
         except Exception:
             pass
         self.file_label.configure(text=os.path.basename(file_path))
@@ -863,7 +879,8 @@ class TrackEditor(SectionCard):
         self.preview_file = result.preview_wav
         self.duration = result.duration
         self.waveform_values = result.waveform_values or []
-        self.colored_waveform_values = result.colored_waveform_values or []
+        pending_colored_waveform_values = result.colored_waveform_values or []
+        self.colored_waveform_values = []
         self.start_time = 0.0
         self.end_time = self.duration
         self.position = self.start_time
@@ -886,7 +903,9 @@ class TrackEditor(SectionCard):
         self.enable_controls()
         self.schedule_refresh_track_selector()
         self.update_selection_label()
+        draw_start = time.perf_counter()
         self.draw_editor_bar()
+        log_to_file(f"[EDITOR] initial draw elapsed={time.perf_counter() - draw_start:.3f}s colored={bool(self.colored_waveform_values)}")
 
         self.status_label.configure(
             text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte."
@@ -898,6 +917,60 @@ class TrackEditor(SectionCard):
             f"waveform_generated={result.waveform_generated} "
             f"file={result.file_path}"
         )
+        self._start_deferred_waveform_worker(
+            result.file_path,
+            result.preview_wav,
+            token,
+            cached_values=pending_colored_waveform_values,
+        )
+
+    def _start_deferred_waveform_worker(self, file_path: str, preview_wav: str, load_token: str, cached_values: list[dict] | None = None):
+        token = uuid.uuid4().hex
+        self.waveform_worker_token = token
+        self.status_label.configure(text="Pista cargada. Generando waveform visual en segundo plano...")
+        cached_values = cached_values or []
+        if cached_values:
+            self.after(250, lambda v=cached_values, lt=load_token, t=token: self._apply_deferred_waveform(v, lt, t))
+            return
+        threading.Thread(
+            target=self._deferred_waveform_worker,
+            args=(file_path, preview_wav, load_token, token),
+            daemon=True,
+        ).start()
+
+    def _deferred_waveform_worker(self, file_path: str, preview_wav: str, load_token: str, token: str):
+        try:
+            values = build_colored_waveform_values(
+                preview_wav,
+                bars=EDITOR_COLORED_WAVEFORM_BARS,
+                cooperative=True,
+            )
+            if values:
+                save_colored_waveform_cache(
+                    file_path,
+                    values,
+                    bars=EDITOR_COLORED_WAVEFORM_BARS,
+                    version=COLORED_WAVEFORM_VERSION,
+                )
+            self.after(0, lambda v=values, lt=load_token, t=token: self._apply_deferred_waveform(v, lt, t))
+        except Exception as e:
+            log_exception("[EDITOR] Error generando waveform diferida", e)
+
+    def _apply_deferred_waveform(self, values: list[dict], load_token: str, token: str):
+        if self.load_token != load_token or self.waveform_worker_token != token:
+            return
+        if not values:
+            self.status_label.configure(text="Pista cargada. Waveform visual no disponible para esta pista.")
+            return
+        self.colored_waveform_values = values
+        try:
+            self.canvas_layers.clear_image_cache()
+        except Exception:
+            pass
+        draw_start = time.perf_counter()
+        self.draw_editor_bar()
+        log_to_file(f"[EDITOR] deferred colored draw elapsed={time.perf_counter() - draw_start:.3f}s values={len(values)}")
+        self.status_label.configure(text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte.")
 
     def _editor_load_failed(self, message: str, token: str):
         if self.load_token != token:
@@ -1574,14 +1647,34 @@ class TrackEditor(SectionCard):
         )
 
         if folder:
-            self.export_folder = folder
-            self.update_export_folder_label()
+            self.set_export_folder(folder)
             self.status_label.configure(text=f"Destino del recorte cambiado a: {folder}")
+
+    def set_export_folder(self, folder: str | None):
+        self.export_folder = folder if folder and os.path.isdir(folder) else None
+        self._last_selector_signature = None
+        self.update_export_folder_label()
+        self.schedule_refresh_track_selector()
+
+    def get_selected_editor_track(self) -> str | None:
+        selected = self.track_selector_var.get()
+        path = getattr(self, "selector_name_to_path", {}).get(selected)
+        if path and os.path.exists(path):
+            return path
+        return None
 
     def reset_export_folder(self):
         self.export_folder = None
+        self._last_selector_signature = None
         self.update_export_folder_label()
-        self.status_label.configure(text="El recorte se guardará en la carpeta de trabajo actual.")
+        self.refresh_track_selector()
+        workspace_track = self.get_selected_editor_track() or self.get_current_file()
+        if workspace_track and os.path.exists(workspace_track):
+            self.status_label.configure(text="Volviendo a la carpeta principal y cargando la pista actual...")
+            self.stop_editor_audio(reset_position=False)
+            self.load_file(workspace_track, stop_main=False, force_reload=True)
+        else:
+            self.status_label.configure(text="El recorte se guardará en la carpeta de trabajo actual.")
 
     def update_export_folder_label(self):
         folder = self.get_effective_export_folder()
@@ -1599,6 +1692,12 @@ class TrackEditor(SectionCard):
                 text = text[:45] + " ... " + text[-55:]
 
             self.export_folder_label.configure(text=text)
+            if self.export_folder:
+                if not self.reset_export_folder_button.winfo_ismapped():
+                    self.reset_export_folder_button.pack(side="right")
+            else:
+                if self.reset_export_folder_button.winfo_ismapped():
+                    self.reset_export_folder_button.pack_forget()
         except Exception:
             pass
 

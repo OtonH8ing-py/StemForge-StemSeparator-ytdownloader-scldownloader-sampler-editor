@@ -14,3 +14,7 @@ def build_stem_output_dir(output_root: str | Path, audio_path: str | Path) -> Pa
     audio = Path(audio_path)
     root = Path(output_root)
     return root / "Stems" / safe_folder_name(audio.stem)
+
+
+def build_stem_engine_output_dir(output_root: str | Path, audio_path: str | Path, engine_name: str) -> Path:
+    return build_stem_output_dir(output_root, audio_path) / safe_folder_name(engine_name)

@@ -21,11 +21,7 @@ class StemModelDefinition:
 
 
 class StemModelRegistry:
-    """
-    Registro de modelos disponibles en la app.
-
-    v36.0 solo activa el backend mock. Los modelos reales se conectarán después.
-    """
+    """Registro de modelos reales disponibles en el separador."""
 
     def __init__(self):
         self._models: dict[str, StemModelDefinition] = {}
@@ -34,41 +30,31 @@ class StemModelRegistry:
     def register_defaults(self):
         self.register(
             StemModelDefinition(
-                model_id="mock_vocal_instrumental",
-                name="Demo - Voz / Instrumental",
-                backend="mock",
-                mode=StemMode.VOCAL_INSTRUMENTAL,
-                description="Simula separación en vocals + instrumental. No genera audio real.",
-                installed=True,
-            )
-        )
-        self.register(
-            StemModelDefinition(
-                model_id="mock_4stems",
-                name="Demo - 4 stems",
-                backend="mock",
-                mode=StemMode.FOUR_STEMS,
-                description="Simula separación en vocals, drums, bass y other. No genera audio real.",
-                installed=True,
-            )
-        )
-        self.register(
-            StemModelDefinition(
                 model_id="demucs_htdemucs_probe",
-                name="Demucs htdemucs (real)",
+                name="Demucs htdemucs (4 stems)",
                 backend="demucs",
                 mode=StemMode.FOUR_STEMS,
-                description="Separación real 4 stems con Demucs. Requiere comprobar Demucs y .venv_demucs válido.",
+                description="Separacion real 4 stems con Demucs. Requiere .venv_demucs valido.",
                 installed=False,
             )
         )
         self.register(
             StemModelDefinition(
-                model_id="uvr_mdx_future",
-                name="UVR / MDX vocal model (futuro)",
-                backend="uvr_mdx",
+                model_id="demucs_htdemucs_vocal_instrumental",
+                name="Demucs Voz + Instrumental",
+                backend="demucs",
                 mode=StemMode.VOCAL_INSTRUMENTAL,
-                description="Backend compatible con modelos tipo UVR/MDX previsto para más adelante.",
+                description="Separacion real vocals + instrumental usando Demucs --two-stems vocals.",
+                installed=False,
+            )
+        )
+        self.register(
+            StemModelDefinition(
+                model_id="mdx_uvr_vocal_instrumental",
+                name="MDXNet Voz + Instrumental",
+                backend="mdx",
+                mode=StemMode.VOCAL_INSTRUMENTAL,
+                description="Separacion vocal/instrumental usando audio-separator y modelos en models/mdx/.",
                 installed=False,
             )
         )

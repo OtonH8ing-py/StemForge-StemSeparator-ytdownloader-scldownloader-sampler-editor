@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, simpledialog
 import threading
 import customtkinter as ctk
 
@@ -15,13 +15,8 @@ from .stem_results_panel import StemResultsPanel
 
 class StemSeparatorPanel(ctk.CTkFrame):
     """
-    Panel experimental de stems.
-
-    v36.1.1:
-    - Pensado para vivir dentro de SectionCard colapsable.
-    - La lista del workspace se carga automáticamente al mostrar el panel.
-    - Se elimina el botón manual "Actualizar lista".
-    - La canción a separar sigue siendo fija: no cambia sola al cambiar el reproductor.
+    Panel de separación y carga de stems.
+    Mantiene una canción fijada, permite Demucs real, carga stems existentes y no bloquea la UI.
     """
 
     def __init__(
@@ -34,6 +29,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
         get_library_files=None,
         log_callback=None,
         on_mixer_play_start=None,
+        on_send_stem_to_editor=None,
         audio_session=None,
     ):
         super().__init__(master, fg_color="transparent", corner_radius=0)
@@ -44,6 +40,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
         self.get_library_files = get_library_files or (lambda: [])
         self.log_callback = log_callback or (lambda text: None)
         self.on_mixer_play_start = on_mixer_play_start or (lambda: None)
+        self.on_send_stem_to_editor = on_send_stem_to_editor or (lambda _path, _stem: None)
         self.audio_session = audio_session
 
         self.current_job_id = None
@@ -51,13 +48,20 @@ class StemSeparatorPanel(ctk.CTkFrame):
         self.existing_stems_dir = None
         self.existing_stems = []
         self.demucs_check_running = False
+        self.mdx_status_running = False
+        self.mdx_status_token = 0
+        self.mdx_status_cache = None
 
         self.selected_audio_path = None
         self.output_root = None
         self.activated_once = False
         self._autoload_after_id = None
 
-        self.model_map = {model.name: model for model in self.stem_service.available_models()}
+        visible_models = [
+            model for model in self.stem_service.available_models()
+            if model.backend in ("demucs", "mdx")
+        ]
+        self.model_map = {model.name: model for model in visible_models}
         self.track_map = {}
 
         self._build_ui()
@@ -254,6 +258,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
         )
         self.open_button.pack(side="left", padx=(10, 0))
 
+        self._build_advanced_options_ui(body)
+
         row_existing = ctk.CTkFrame(body, fg_color="transparent")
         row_existing.pack(fill="x", pady=(0, 8))
 
@@ -318,7 +324,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.demucs_check_button = ctk.CTkButton(
             row_demucs,
-            text="Comprobar Demucs",
+            text="Comprobar modelo",
             command=self.check_demucs_status,
             width=150,
             height=30,
@@ -334,13 +340,203 @@ class StemSeparatorPanel(ctk.CTkFrame):
             body,
             log_callback=self.log_callback,
             on_play_start=self.on_mixer_play_start,
+            on_send_stem_to_editor=self.on_send_stem_to_editor,
             audio_session=self.audio_session,
         )
         self.results_panel.pack(fill="x", pady=(8, 0))
 
         self.use_default_output_folder()
         self.update_model_info()
+        self.update_advanced_options_visibility()
         self.update_existing_stems_status()
+
+    def _build_advanced_options_ui(self, body):
+        self.advanced_options_frame = ctk.CTkFrame(body, fg_color="transparent", corner_radius=0)
+        self.advanced_options_frame.pack(fill="x", pady=(0, 10))
+
+        self.mdx_segment_var = ctk.StringVar(value="256")
+        self.mdx_overlap_var = ctk.StringVar(value="Default")
+        self.mdx_batch_var = ctk.StringVar(value="Default")
+        self.mdx_normalization_var = ctk.StringVar(value="0.9")
+        self.mdx_gpu_var = ctk.BooleanVar(value=False)
+        self.mdx_instrumental_only_var = ctk.BooleanVar(value=False)
+        self.mdx_vocals_only_var = ctk.BooleanVar(value=False)
+        self.mdx_denoise_var = ctk.BooleanVar(value=False)
+        self.mdx_invert_spect_var = ctk.BooleanVar(value=False)
+        self.mdx_sample_var = ctk.BooleanVar(value=False)
+
+        self.demucs_stem_var = ctk.StringVar(value="All Stems")
+        self.demucs_segment_var = ctk.StringVar(value="Default")
+        self.demucs_gpu_var = ctk.BooleanVar(value=False)
+        self.demucs_primary_only_var = ctk.BooleanVar(value=False)
+        self.demucs_secondary_only_var = ctk.BooleanVar(value=False)
+        self.demucs_sample_var = ctk.BooleanVar(value=False)
+
+        self.mdx_options_frame = ctk.CTkFrame(self.advanced_options_frame, fg_color="transparent")
+        self.demucs_options_frame = ctk.CTkFrame(self.advanced_options_frame, fg_color="transparent")
+
+        self._build_mdx_options(self.mdx_options_frame)
+        self._build_demucs_options(self.demucs_options_frame)
+
+    def _section_label(self, parent, text):
+        return ctk.CTkLabel(parent, text=text, font=FONTS["small"], text_color=COLORS["muted"], anchor="w")
+
+    def _option_menu(self, parent, variable, values, command=None, width=160):
+        return ctk.CTkOptionMenu(
+            parent,
+            variable=variable,
+            values=values,
+            width=width,
+            height=32,
+            fg_color=COLORS["card_2"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            dropdown_fg_color=COLORS["card_2"],
+            dropdown_hover_color=COLORS["card_hover"],
+            dropdown_text_color=COLORS["text"],
+            text_color=COLORS["text"],
+            font=FONTS["body"],
+            command=command,
+        )
+
+    def _option_check(self, parent, text, variable, command=None):
+        return ctk.CTkCheckBox(
+            parent,
+            text=text,
+            variable=variable,
+            command=command,
+            checkbox_width=18,
+            checkbox_height=18,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["text"],
+            font=FONTS["body"],
+        )
+
+    def _build_mdx_options(self, parent):
+        for col in range(4):
+            parent.grid_columnconfigure(col, weight=1)
+
+        self._section_label(parent, "Segment size").grid(row=0, column=0, sticky="w", padx=12, pady=(10, 3))
+        self._option_menu(
+            parent,
+            self.mdx_segment_var,
+            ["32", "64", "128", "256", "512", "1024", "2048", "4000", "User input..."],
+            command=lambda value: self._handle_user_input(self.mdx_segment_var, value, "Segment size MDX", integer=True, minimum=1, maximum=4000),
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(0, 10))
+
+        self._section_label(parent, "Overlap").grid(row=0, column=1, sticky="w", padx=12, pady=(10, 3))
+        self._option_menu(
+            parent,
+            self.mdx_overlap_var,
+            ["Default", "0.25", "0.50", "0.75", "0.99", "User input..."],
+            command=lambda value: self._handle_user_input(self.mdx_overlap_var, value, "Overlap MDX", integer=False, minimum=0.001, maximum=0.999),
+        ).grid(row=1, column=1, sticky="w", padx=12, pady=(0, 10))
+
+        self._section_label(parent, "Batch size").grid(row=0, column=2, sticky="w", padx=12, pady=(10, 3))
+        self._option_menu(
+            parent,
+            self.mdx_batch_var,
+            ["Default", "1", "2", "4", "8", "User input..."],
+            command=lambda value: self._handle_user_input(self.mdx_batch_var, value, "Batch size MDX", integer=True, minimum=1, maximum=16),
+        ).grid(row=1, column=2, sticky="w", padx=12, pady=(0, 10))
+
+        self._section_label(parent, "Normalization").grid(row=2, column=0, sticky="w", padx=12, pady=(0, 3))
+        self._option_menu(
+            parent,
+            self.mdx_normalization_var,
+            ["0.9", "0.7", "0.5", "0", "User input..."],
+            command=lambda value: self._handle_user_input(self.mdx_normalization_var, value, "Normalization MDX", integer=False, minimum=0, maximum=1),
+        ).grid(row=3, column=0, sticky="w", padx=12, pady=(0, 10))
+
+        checks = ctk.CTkFrame(parent, fg_color="transparent")
+        checks.grid(row=0, column=3, rowspan=4, sticky="w", padx=12, pady=8)
+        self._option_check(checks, "GPU conversion", self.mdx_gpu_var).pack(anchor="w", pady=2)
+        self._option_check(checks, "Instrumental only", self.mdx_instrumental_only_var, self._sync_mdx_only_checks).pack(anchor="w", pady=2)
+        self._option_check(checks, "Vocals only", self.mdx_vocals_only_var, self._sync_mdx_only_checks).pack(anchor="w", pady=2)
+        self._option_check(checks, "Denoise", self.mdx_denoise_var).pack(anchor="w", pady=2)
+        self._option_check(checks, "Invert spect", self.mdx_invert_spect_var).pack(anchor="w", pady=2)
+        self._option_check(checks, "Sample mode (30s)", self.mdx_sample_var).pack(anchor="w", pady=2)
+
+    def _build_demucs_options(self, parent):
+        for col in range(3):
+            parent.grid_columnconfigure(col, weight=1)
+
+        self._section_label(parent, "Choose stem(s)").grid(row=0, column=0, sticky="w", padx=12, pady=(10, 3))
+        self._option_menu(
+            parent,
+            self.demucs_stem_var,
+            ["All Stems", "Vocals", "Other", "Bass", "Drums"],
+            command=lambda _value: self.update_demucs_stem_options(),
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(0, 10))
+
+        self._section_label(parent, "Segment").grid(row=0, column=1, sticky="w", padx=12, pady=(10, 3))
+        self._option_menu(
+            parent,
+            self.demucs_segment_var,
+            ["Default"] + [str(v) for v in range(5, 101, 5)] + ["User input..."],
+            command=lambda value: self._handle_user_input(self.demucs_segment_var, value, "Segment Demucs", integer=True, minimum=1, maximum=100),
+        ).grid(row=1, column=1, sticky="w", padx=12, pady=(0, 10))
+
+        self.demucs_checks_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        self.demucs_checks_frame.grid(row=0, column=2, rowspan=2, sticky="w", padx=12, pady=8)
+        self._option_check(self.demucs_checks_frame, "GPU conversion", self.demucs_gpu_var).pack(anchor="w", pady=2)
+        self.demucs_primary_check = self._option_check(self.demucs_checks_frame, "Primary stem only", self.demucs_primary_only_var, self._sync_demucs_only_checks)
+        self.demucs_primary_check.pack(anchor="w", pady=2)
+        self.demucs_secondary_check = self._option_check(self.demucs_checks_frame, "Secondary stem only", self.demucs_secondary_only_var, self._sync_demucs_only_checks)
+        self.demucs_secondary_check.pack(anchor="w", pady=2)
+        self._option_check(self.demucs_checks_frame, "Sample mode (30s)", self.demucs_sample_var).pack(anchor="w", pady=2)
+        self.update_demucs_stem_options()
+
+    def _handle_user_input(self, variable, value, title, *, integer: bool, minimum: float, maximum: float):
+        if value != "User input...":
+            return
+        prompt = f"Valor entre {minimum:g} y {maximum:g}:"
+        answer = simpledialog.askinteger(title, prompt, minvalue=int(minimum), maxvalue=int(maximum)) if integer else simpledialog.askfloat(title, prompt, minvalue=minimum, maxvalue=maximum)
+        if answer is None:
+            if "Normalization" in title:
+                variable.set("0.9")
+            else:
+                variable.set("Default" if "Overlap" in title or "Segment Demucs" in title or "Batch" in title else "256")
+            return
+        variable.set(str(int(answer)) if integer else f"{float(answer):.3g}")
+
+    def _sync_mdx_only_checks(self):
+        if self.mdx_instrumental_only_var.get() and self.mdx_vocals_only_var.get():
+            self.mdx_vocals_only_var.set(False)
+
+    def _sync_demucs_only_checks(self):
+        if self.demucs_primary_only_var.get() and self.demucs_secondary_only_var.get():
+            self.demucs_secondary_only_var.set(False)
+
+    def update_demucs_stem_options(self):
+        stem = self.demucs_stem_var.get()
+        if stem == "All Stems":
+            self.demucs_primary_only_var.set(False)
+            self.demucs_secondary_only_var.set(False)
+            self.demucs_primary_check.configure(state="disabled", text="Primary stem only")
+            self.demucs_secondary_check.configure(state="disabled", text="Secondary stem only")
+            return
+        primary = f"{stem} only"
+        secondary = "Instrumental only" if stem == "Vocals" else f"No {stem.lower()} only"
+        self.demucs_primary_check.configure(state="normal", text=primary)
+        self.demucs_secondary_check.configure(state="normal", text=secondary)
+
+    def update_advanced_options_visibility(self):
+        model = self.model_map.get(self.model_var.get())
+        self.mdx_options_frame.pack_forget()
+        self.demucs_options_frame.pack_forget()
+        if not model:
+            self.advanced_options_frame.pack_forget()
+            return
+        self.advanced_options_frame.pack(fill="x", pady=(0, 8))
+        if model.backend == "mdx":
+            self.mdx_options_frame.pack(fill="x")
+        elif model.backend == "demucs":
+            self.demucs_options_frame.pack(fill="x")
+            self.update_demucs_stem_options()
+        else:
+            self.advanced_options_frame.pack_forget()
 
     def activate_panel(self):
         """
@@ -457,20 +653,59 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.model_info_label.configure(text="Modelo no disponible.")
             return
 
-        installed = "instalado" if model.installed else "pendiente"
+        if model.backend == "demucs":
+            installed = "comprobar entorno Demucs"
+        elif model.backend == "mdx":
+            installed = "comprobar audio-separator/modelo"
+        else:
+            installed = "instalado" if model.installed else "pendiente"
+        extra = ""
+        if model.backend == "mdx":
+            extra = "\n" + (self.mdx_status_cache or "MDXNet: comprobando en segundo plano...")
+            if self.mdx_status_cache is None:
+                self._start_mdx_status_probe()
         self.model_info_label.configure(
-            text=f"Modelo: {model.backend} · modo: {model.mode.value} · {installed}\n{model.description}"
+            text=f"Modelo: {model.backend} · modo: {model.mode.value} · {installed}\n{model.description}{extra}"
         )
+
+    def _start_mdx_status_probe(self):
+        if self.mdx_status_running:
+            return
+        self.mdx_status_running = True
+        self.mdx_status_token += 1
+        token = self.mdx_status_token
+
+        def worker():
+            try:
+                status = self.stem_service.mdx_status_line()
+            except Exception:
+                status = "MDXNet: sin comprobar"
+            self.after(0, lambda s=status, t=token: self._finish_mdx_status_probe(s, t))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_mdx_status_probe(self, status: str, token: int):
+        if token != self.mdx_status_token:
+            return
+        self.mdx_status_running = False
+        self.mdx_status_cache = status
+        model = self.model_map.get(self.model_var.get())
+        if model and model.backend == "mdx":
+            self.update_model_info()
 
 
     def on_model_change(self, _selected=None):
         self.update_model_info()
+        self.update_advanced_options_visibility()
         self.update_existing_stems_status()
 
     def _known_stem_sets(self) -> list[list[str]]:
         return [
             ["vocals", "drums", "bass", "other"],
             ["vocals", "instrumental"],
+            ["drums", "no_drums"],
+            ["bass", "no_bass"],
+            ["other", "no_other"],
         ]
 
     def find_existing_stems(self):
@@ -480,6 +715,19 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         output_root = self.output_root or self.get_output_folder()
         output_dir = build_stem_output_dir(output_root, audio_path)
+        model = self.model_map.get(self.model_var.get())
+        engine_dirs = []
+        if model and model.backend == "mdx":
+            engine_dirs = ["MDXNet", "Demucs"]
+        elif model and model.backend == "demucs":
+            engine_dirs = ["Demucs", "MDXNet"]
+        else:
+            engine_dirs = ["Demucs", "MDXNet"]
+
+        for engine_name in engine_dirs:
+            found_dir, stems = self.find_stems_in_folder(output_dir / engine_name)
+            if stems:
+                return found_dir, stems
         return self.find_stems_in_folder(output_dir)
 
     def find_stems_in_folder(self, folder):
@@ -487,17 +735,24 @@ class StemSeparatorPanel(ctk.CTkFrame):
         if not output_dir.exists():
             return str(output_dir), []
 
+        for engine_name in ("Demucs", "MDXNet"):
+            engine_dir = output_dir / engine_name
+            if engine_dir.exists():
+                found_dir, stems = self.find_stems_in_folder(engine_dir)
+                if stems:
+                    return found_dir, stems
+
         for stem_set in self._known_stem_sets():
             if all((output_dir / f"{stem}.wav").exists() for stem in stem_set):
                 return str(output_dir), list(stem_set)
 
         loose_stems = []
-        for stem in ("vocals", "drums", "bass", "other", "instrumental"):
+        for stem in ("vocals", "drums", "bass", "other", "instrumental", "no_drums", "no_bass", "no_other"):
             path = output_dir / f"{stem}.wav"
             if path.exists() and path.stat().st_size > 44:
                 loose_stems.append(stem)
 
-        return str(output_dir), loose_stems if len(loose_stems) >= 2 else []
+        return str(output_dir), loose_stems if len(loose_stems) >= 1 else []
 
     def update_existing_stems_status(self):
         output_dir, stems = self.find_existing_stems()
@@ -548,8 +803,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
         output_dir, stems = self.find_stems_in_folder(folder)
         if not output_dir or not stems:
             self.update_existing_stems_status()
-            self.status_label.configure(text="Estado: la carpeta elegida no contiene stems WAV validos.")
-            self.log_callback(f"[STEMS] Carpeta sin stems validos: {folder}")
+            self.status_label.configure(text="Estado: la carpeta elegida no contiene stems WAV válidos.")
+            self.log_callback(f"[STEMS] Carpeta sin stems válidos: {folder}")
             return
 
         self.current_output_dir = output_dir
@@ -573,21 +828,32 @@ class StemSeparatorPanel(ctk.CTkFrame):
         if self.demucs_check_running:
             return
         self.demucs_check_running = True
-        self.demucs_status_label.configure(text="Demucs: comprobando...")
+        model = self.model_map.get(self.model_var.get())
+        backend = getattr(model, "backend", "demucs") if model else "demucs"
+        label = "MDX" if backend == "mdx" else "Demucs"
+        self.demucs_status_label.configure(text=f"{label}: comprobando...")
         self.demucs_check_button.configure(state="disabled", text="Comprobando...")
-        threading.Thread(target=self._check_demucs_status_worker, daemon=True).start()
+        threading.Thread(target=self._check_backend_status_worker, args=(backend,), daemon=True).start()
 
-    def _check_demucs_status_worker(self):
+    def _check_backend_status_worker(self, backend: str):
         try:
-            status = self.stem_service.demucs_status_line()
+            if backend == "mdx":
+                status = self.stem_service.mdx_status_line()
+            else:
+                status = self.stem_service.demucs_status_line()
         except Exception as e:
-            status = f"Demucs: error - {e}"
-        self.after(0, lambda s=status: self._finish_demucs_status_check(s))
+            status = f"{backend.upper()}: error - {e}"
+        self.after(0, lambda s=status: self._finish_backend_status_check(s))
 
-    def _finish_demucs_status_check(self, status: str):
+    def _finish_backend_status_check(self, status: str):
         self.demucs_check_running = False
         self.demucs_status_label.configure(text=status)
-        self.demucs_check_button.configure(state="normal", text="Comprobar Demucs")
+        self.demucs_check_button.configure(state="normal", text="Comprobar modelo")
+        if status.lower().startswith("mdx"):
+            self.mdx_status_cache = status
+            model = self.model_map.get(self.model_var.get())
+            if model and model.backend == "mdx":
+                self.update_model_info()
         self.log_callback(f"[STEMS] {status}")
 
     def _check_demucs_status_now(self):
@@ -609,6 +875,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.default_output_button.configure(state="disabled")
             self.demucs_check_button.configure(state="disabled")
             self.load_existing_button.configure(state="disabled")
+            self._set_advanced_options_state("disabled")
         else:
             self.run_button.configure(state="normal", text="Separar stems")
             self.cancel_button.configure(state="disabled", text="Cancelar")
@@ -618,7 +885,80 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.choose_output_button.configure(state="normal")
             self.default_output_button.configure(state="normal")
             self.demucs_check_button.configure(state="normal")
+            self._set_advanced_options_state("normal")
             self.update_existing_stems_status()
+
+    def _set_advanced_options_state(self, state: str):
+        widgets = []
+        for frame_name in ("mdx_options_frame", "demucs_options_frame", "demucs_checks_frame"):
+            frame = getattr(self, frame_name, None)
+            if frame is not None:
+                widgets.extend(frame.winfo_children())
+        for widget in widgets:
+            try:
+                widget.configure(state=state)
+            except Exception:
+                pass
+            try:
+                for child in widget.winfo_children():
+                    try:
+                        child.configure(state=state)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        if state == "normal":
+            self.update_demucs_stem_options()
+
+    def _selected_stem_key(self) -> str:
+        return {
+            "All Stems": "all",
+            "Vocals": "vocals",
+            "Other": "other",
+            "Bass": "bass",
+            "Drums": "drums",
+        }.get(self.demucs_stem_var.get(), "all")
+
+    def _collect_stem_options(self, model) -> dict:
+        if not model:
+            return {}
+        if model.backend == "mdx":
+            single_stem = None
+            if self.mdx_instrumental_only_var.get():
+                single_stem = "Instrumental"
+            elif self.mdx_vocals_only_var.get():
+                single_stem = "Vocals"
+            overlap = self.mdx_overlap_var.get()
+            batch = self.mdx_batch_var.get()
+            normalization = self.mdx_normalization_var.get()
+            return {
+                "mdx_segment_size": int(float(self.mdx_segment_var.get() or 256)),
+                "mdx_overlap": None if overlap == "Default" else float(overlap),
+                "mdx_batch_size": None if batch == "Default" else int(float(batch)),
+                "mdx_normalization": None if normalization == "Default" else float(normalization),
+                "mdx_single_stem": single_stem,
+                "mdx_denoise": bool(self.mdx_denoise_var.get()),
+                "mdx_invert_spect": bool(self.mdx_invert_spect_var.get()),
+                "gpu": bool(self.mdx_gpu_var.get()),
+                "sample_mode": bool(self.mdx_sample_var.get()),
+            }
+        if model.backend == "demucs":
+            stem = self._selected_stem_key()
+            segment = self.demucs_segment_var.get()
+            output = "both"
+            if stem != "all":
+                if self.demucs_primary_only_var.get():
+                    output = "primary"
+                elif self.demucs_secondary_only_var.get():
+                    output = "secondary"
+            return {
+                "demucs_stem": stem,
+                "demucs_output": output,
+                "segment": None if segment == "Default" else int(float(segment)),
+                "gpu": bool(self.demucs_gpu_var.get()),
+                "sample_mode": bool(self.demucs_sample_var.get()),
+            }
+        return {}
 
     def start_stem_job(self):
         audio_path = self.selected_audio_path
@@ -643,6 +983,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
                 audio_path=audio_path,
                 output_root=output_root,
                 model_id=model.model_id,
+                options=self._collect_stem_options(model),
             )
             job = self.stem_service.submit(request)
             self.current_job_id = job.task_id

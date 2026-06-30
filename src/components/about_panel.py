@@ -9,7 +9,7 @@ from .icon_loader import IconStore
 
 
 class AboutPanel(ctk.CTkFrame):
-    def __init__(self, parent):
+    def __init__(self, parent, start_open: bool = True):
         super().__init__(
             parent,
             fg_color=COLORS["card"],
@@ -109,6 +109,11 @@ class AboutPanel(ctk.CTkFrame):
             justify="center"
         )
         self.note_label.pack(pady=(0, 18))
+
+        if start_open:
+            self.body.pack(fill="x", padx=18)
+            self.toggle_button.configure(text="Ocultar ▲")
+            self.is_open = True
 
     def toggle(self):
         if self.is_open:

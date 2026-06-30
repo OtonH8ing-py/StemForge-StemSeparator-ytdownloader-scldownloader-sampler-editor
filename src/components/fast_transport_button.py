@@ -104,6 +104,14 @@ class FastTransportButton(ctk.CTkFrame):
         if hover_color is not None:
             self._hover_fg = hover_color
 
+        icon_color = kwargs.pop("icon_color", None)
+        if icon_color is not None:
+            self._icon_color = icon_color
+
+        disabled_icon_color = kwargs.pop("disabled_icon_color", None)
+        if disabled_icon_color is not None:
+            self._disabled_icon_color = disabled_icon_color
+
         # Compatibilidad por si código antiguo intenta meter image/text.
         text = kwargs.pop("text", None)
         kwargs.pop("image", None)
