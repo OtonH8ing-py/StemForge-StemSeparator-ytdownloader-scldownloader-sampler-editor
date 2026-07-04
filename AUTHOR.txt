@@ -1,6 +1,9 @@
 # Autoria
 
-Aplicacion: FastSamplerDownloaderEditor (FSDLE)
+Aplicacion: StemForge
+
+Descripcion:
+Sampler - Downloader - Stem & Audio Editor
 
 Desarrollador principal:
 OtonH8ing-py

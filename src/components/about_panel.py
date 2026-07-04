@@ -1,9 +1,9 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 import customtkinter as ctk
 from PIL import Image
 
-from ..config import APP_NAME, APP_SHORT_NAME, APP_VERSION, APP_BASE_PATH
+from ..config import APP_NAME, APP_TAGLINE, APP_VERSION, APP_BASE_PATH
 from ..config import APP_AUTHOR, APP_CONTACT, APP_COPYRIGHT
 from ..theme import COLORS, FONTS, SIZES
 from .icon_loader import IconStore
@@ -60,13 +60,13 @@ class AboutPanel(ctk.CTkFrame):
 
         self.body = ctk.CTkFrame(self, fg_color="transparent")
 
-        logo_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_logo_full.png"
+        logo_path = Path(APP_BASE_PATH) / "assets" / "branding" / "stemforge_logo_full.png"
         if logo_path.exists():
             img = Image.open(logo_path)
             self.logo_image = ctk.CTkImage(
                 light_image=img,
                 dark_image=img,
-                size=(620, 139)
+                size=(760, 172)
             )
             self.logo_label = ctk.CTkLabel(
                 self.body,
@@ -89,7 +89,7 @@ class AboutPanel(ctk.CTkFrame):
 
         self.app_label = ctk.CTkLabel(
             self.body,
-            text=f"{APP_NAME} ({APP_SHORT_NAME}) v{APP_VERSION}",
+            text=f"{APP_NAME} v{APP_VERSION}",
             font=FONTS["section"],
             text_color=COLORS["text"],
         )
@@ -100,7 +100,8 @@ class AboutPanel(ctk.CTkFrame):
             text=(
                 "Herramienta local para contenido propio, libre, con permiso "
                 "o disponible legalmente para descarga. El usuario es responsable del uso."
-                f"\n\n{APP_NAME} ({APP_SHORT_NAME})"
+                f"\n\n{APP_NAME}"
+                f"\n{APP_TAGLINE}"
                 f"\nDesarrollado por {APP_AUTHOR}"
                 f"\nContacto: {APP_CONTACT}"
                 f"\n{APP_COPYRIGHT}"

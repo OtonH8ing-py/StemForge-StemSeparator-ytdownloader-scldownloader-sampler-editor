@@ -1,5 +1,5 @@
 """
-Tool Manager de FastSamplerDownloaderEditor.
+Tool Manager de StemForge.
 
 Capa base para registrar herramientas internas de la app sin acoplarlas todas
 a main_window.py.

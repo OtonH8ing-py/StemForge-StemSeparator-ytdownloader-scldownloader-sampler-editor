@@ -1,10 +1,10 @@
-# FastSamplerDownloaderEditor
+# StemForge
 
-**FastSamplerDownloaderEditor (FSDLE)** es una aplicación local de escritorio para descargar contenido permitido, reproducirlo, analizar BPM/tonalidad, editar audio y separar stems con Demucs o MDXNet.
+**StemForge** es una aplicación local de escritorio para descargar contenido permitido, reproducirlo, analizar BPM/tonalidad, editar audio y separar stems con Demucs o MDXNet.
 
-Versión candidata: `0.6.14.0-rc1`
+**Sampler - Downloader - Stem & Audio Editor**
 
-> El nombre, logo e iconos pueden cambiar antes de la primera release pública estable.
+Versión: `1.0.0`
 
 ## Funciones principales
 
@@ -17,6 +17,21 @@ Versión candidata: `0.6.14.0-rc1`
   - **Demucs**: 4 stems o vocal/instrumental.
   - **MDXNet / audio-separator**: vocal/instrumental con modelos MDX compatibles.
 - Mixer de stems con mute, solo, volumen, presets y exportación de mezcla.
+
+## Atajos de teclado
+
+Los atajos se ignoran mientras escribes en campos de texto o desplegables.
+
+| Atajo | Acción |
+| --- | --- |
+| `Espacio` / `K` | Play/pausa del audio activo: editor, mixer de stems o reproductor integrado. |
+| `J` | Retroceder 5 segundos en el audio activo. |
+| `L` | Avanzar 10 segundos en el audio activo. |
+| `I` | Marcar inicio del recorte en el editor. |
+| `O` | Marcar final del recorte en el editor. |
+| `+` / `-` | Zoom del editor. |
+| `F` | Ajustar la onda completa en el editor. |
+| `Ctrl + ←` / `Ctrl + →` | Pista anterior / siguiente en el reproductor integrado. |
 
 ## Uso responsable
 
@@ -82,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File .\build_portable.ps1
 Salida esperada:
 
 ```text
-dist/FastSamplerDownloaderEditor_Portable/
+dist/StemForge_Portable/
 ```
 
 Esa carpeta completa puede comprimirse y moverse a otro PC. No saques el `.exe` fuera de la carpeta.
@@ -209,3 +224,19 @@ La GPU es opcional.
 ## Licencia
 
 Este proyecto se publica bajo licencia MIT. Consulta `LICENSE`.
+
+## Instalador/portable completo para usuarios finales
+
+Para que el usuario final no tenga que instalar Python, FFmpeg, Demucs ni MDXNet manualmente, el desarrollador debe generar un portable completo y después empaquetarlo con Inno Setup.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\prepare_full_windows_release.ps1
+```
+
+El instalador debe crearse desde:
+
+```text
+dist/StemForge_Portable/
+```
+
+El `.exe` final se publica como asset en GitHub Releases, no como archivo normal del repositorio.

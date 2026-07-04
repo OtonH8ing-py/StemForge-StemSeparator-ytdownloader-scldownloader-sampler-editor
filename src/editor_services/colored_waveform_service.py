@@ -96,7 +96,7 @@ def build_colored_waveform_values(file_path: str, bars: int = 640, *, cooperativ
         values: list[dict] = []
 
         for index in range(bars):
-            if cooperative and index and index % 32 == 0:
+            if cooperative and index and index % 64 == 0:
                 time.sleep(0.001)
             start = index * chunk_size
             chunk = samples[start : start + chunk_size]

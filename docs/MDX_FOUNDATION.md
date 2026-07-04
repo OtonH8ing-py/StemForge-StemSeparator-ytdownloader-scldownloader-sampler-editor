@@ -1,6 +1,6 @@
 ﻿# MDXNet
 
-Versión: `0.6.14.0-rc1`
+Versión: `1.0.0`
 
 Estado actual:
 

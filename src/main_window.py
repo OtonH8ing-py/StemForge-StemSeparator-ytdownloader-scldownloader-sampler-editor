@@ -1,8 +1,17 @@
+"""
+Ventana principal de StemForge.
+
+Este módulo actúa como orquestador de la aplicación: construye las secciones de
+la interfaz, conecta el descargador, el reproductor, el editor, el análisis
+musical y el separador de stems, y coordina qué componente tiene el foco de
+audio en cada momento.
+"""
 from pathlib import Path
 import os
 import threading
 import subprocess
 import sys
+import time
 import pygame
 
 import customtkinter as ctk
@@ -12,7 +21,7 @@ from tkinter import filedialog, messagebox
 from .config import (
     APP_NAME,
     APP_VERSION,
-    APP_SHORT_NAME,
+    APP_TAGLINE,
     APP_BASE_PATH,
     PLATFORMS,
     YOUTUBE_FORMATS,
@@ -23,7 +32,8 @@ from .player import IntegratedPlayer
 from .analyzer import AudioAnalyzer
 from .errors import get_friendly_error
 from .utils import ensure_dir, open_folder, format_time
-from .settings import get_last_output_folder, set_last_output_folder
+from .settings import get_last_output_folder, is_writable_folder, set_last_output_folder
+from .settings import should_show_welcome, set_show_welcome
 from .theme import COLORS, FONTS
 from .components.collapsible_log import CollapsibleLog
 from .components.about_panel import AboutPanel
@@ -34,6 +44,7 @@ from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
 from .components.icon_button import IconButton
 from .components.stem_separator_panel import StemSeparatorPanel
+from .components.welcome_dialog import WelcomeDialog
 from .app_logger import get_log_file, log_to_file, log_exception
 from .perf_logger import now_perf, perf_log
 from .app_cache import get_cached_analysis, set_cached_analysis, delete_cached_analysis, get_cache_size_bytes, format_cache_size, ensure_analysis_wav, get_cache_root_for_manager
@@ -46,10 +57,19 @@ from .stem_separator import StemService
 
 
 class DownloaderApp(ctk.CTk):
+    """
+    Aplicación Tk principal.
+
+    Mantiene vivos los servicios compartidos (cache, tareas, audio session,
+    stem service) y evita que cada panel tenga que conocer detalles internos de
+    los demás. Cuando un reproductor toma el audio, esta clase se encarga de
+    parar de forma ordenada los otros transportes.
+    """
+
     def __init__(self):
         super().__init__()
 
-        self.title(f"{APP_NAME} ({APP_SHORT_NAME}) v{APP_VERSION}")
+        self.title(f"{APP_NAME} - {APP_TAGLINE} v{APP_VERSION}")
         self.geometry("1040x940")
         self.minsize(960, 800)
         self.resizable(True, True)
@@ -87,9 +107,16 @@ class DownloaderApp(ctk.CTk):
         self._download_display_name = ""
         self._download_selected_format = ""
         self._last_session_download_name = ""
+        # Recuerda qué transporte controla Espacio/K/J/L. No se calcula solo por
+        # "está sonando", porque al pausar un mixer debe poder reanudarse con la
+        # siguiente pulsación de espacio.
+        self._transport_shortcut_target = "player"
 
         self._build_ui()
+        self._bind_keyboard_shortcuts()
         self.after(80, self._maximize_window)
+        self.after(700, self._show_welcome_if_needed)
+        self.after(1200, self._warmup_stem_backends_async)
 
         self.log("App iniciada correctamente.")
         self.log(f"Archivo de diagnóstico: {get_log_file()}")
@@ -109,6 +136,31 @@ class DownloaderApp(ctk.CTk):
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
 
+    def _warmup_stem_backends_async(self):
+        def worker():
+            try:
+                demucs_gpu = self.stem_service.probe_demucs_cuda_quick()
+                mdx = self.stem_service.mdx_status_line()
+                demucs = "Demucs GPU: CUDA/GPU" if demucs_gpu else "Demucs GPU: CPU"
+                self.after(0, lambda d=demucs, m=mdx: self.log(f"Separador precalentado: {d} / {m}"))
+            except Exception as exc:
+                error = str(exc)
+                self.after(0, lambda e=error: self.log(f"Separador: precalentamiento omitido - {e}"))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_welcome_if_needed(self):
+        if not should_show_welcome():
+            return
+        try:
+            WelcomeDialog(self, on_close=self._finish_welcome_dialog)
+        except Exception as exc:
+            log_to_file(f"[WELCOME] no se pudo mostrar onboarding: {exc}")
+
+    def _finish_welcome_dialog(self, dont_show_again: bool):
+        if dont_show_again:
+            set_show_welcome(False)
+            self.log("Pantalla de bienvenida desactivada por el usuario.")
+
     def _maximize_window(self):
         try:
             self.state("zoomed")
@@ -125,7 +177,7 @@ class DownloaderApp(ctk.CTk):
 
     def _apply_brand_icon(self):
         try:
-            icon_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_logo_mark.png"
+            icon_path = Path(APP_BASE_PATH) / "assets" / "branding" / "stemforge_logo_mark.png"
             if not icon_path.exists():
                 return
             img = Image.open(icon_path).convert("RGBA")
@@ -180,6 +232,302 @@ class DownloaderApp(ctk.CTk):
 
         # Reproductor fijo inferior.
         self._build_player_card()
+
+    def _bind_keyboard_shortcuts(self):
+        """Registra atajos globales sin robar escritura a inputs/desplegables."""
+        shortcuts = {
+            "<space>": self._shortcut_toggle_play_pause,
+            "<KeyPress-k>": self._shortcut_toggle_play_pause,
+            "<KeyPress-K>": self._shortcut_toggle_play_pause,
+            "<KeyPress-j>": lambda event: self._shortcut_seek(-5),
+            "<KeyPress-J>": lambda event: self._shortcut_seek(-5),
+            "<KeyPress-l>": lambda event: self._shortcut_seek(10),
+            "<KeyPress-L>": lambda event: self._shortcut_seek(10),
+            "<KeyPress-i>": self._shortcut_mark_editor_start,
+            "<KeyPress-I>": self._shortcut_mark_editor_start,
+            "<KeyPress-o>": self._shortcut_mark_editor_end,
+            "<KeyPress-O>": self._shortcut_mark_editor_end,
+            "<KeyPress-f>": self._shortcut_fit_editor,
+            "<KeyPress-F>": self._shortcut_fit_editor,
+            "<plus>": self._shortcut_zoom_editor_in,
+            "<KP_Add>": self._shortcut_zoom_editor_in,
+            "<equal>": self._shortcut_zoom_editor_in,
+            "<minus>": self._shortcut_zoom_editor_out,
+            "<KP_Subtract>": self._shortcut_zoom_editor_out,
+            "<Control-Left>": self._shortcut_previous_track,
+            "<Control-Right>": self._shortcut_next_track,
+        }
+        for sequence, callback in shortcuts.items():
+            self.bind_all(sequence, callback, add="+")
+        self.bind_all("<Button-1>", self._remember_transport_target_from_click, add="+")
+
+    def _shortcut_should_ignore(self, event=None) -> bool:
+        """Evita que Espacio/K/J/L actúen mientras el usuario escribe."""
+        try:
+            widget = event.widget if event is not None and event.widget is not None else self.focus_get()
+        except Exception:
+            widget = None
+
+        while widget is not None:
+            try:
+                widget_class = widget.winfo_class().lower()
+            except Exception:
+                widget_class = ""
+
+            if widget_class in {
+                "entry",
+                "text",
+                "spinbox",
+                "tcombobox",
+                "ctkentry",
+                "ctktextbox",
+                "ctkoptionmenu",
+            }:
+                return True
+
+            try:
+                widget = widget.master
+            except Exception:
+                widget = None
+
+        return False
+
+    def _widget_is_inside(self, widget, parent) -> bool:
+        if widget is None or parent is None:
+            return False
+        while widget is not None:
+            if widget == parent:
+                return True
+            try:
+                widget = widget.master
+            except Exception:
+                return False
+        return False
+
+    def _remember_transport_target_from_click(self, event=None):
+        """Hace que el último bloque pulsado con el ratón conserve el espacio."""
+        try:
+            widget = event.widget if event is not None else None
+        except Exception:
+            widget = None
+
+        if self._widget_is_inside(widget, getattr(self, "bottom_player_container", None)):
+            self._set_transport_shortcut_target("player")
+            return None
+
+        if self._widget_is_inside(widget, getattr(self, "track_editor", None)):
+            self._set_transport_shortcut_target("editor")
+            return None
+
+        if self._widget_is_inside(widget, getattr(self, "stem_separator_panel", None)):
+            self._set_transport_shortcut_target("stems")
+            return None
+
+        return None
+
+    def _editor_shortcuts_available(self) -> bool:
+        editor = getattr(self, "track_editor", None)
+        return bool(
+            editor
+            and getattr(editor, "is_expanded", False)
+            and getattr(editor, "is_loaded", False)
+        )
+
+    def _stem_mixer_shortcuts_available(self) -> bool:
+        mixer = self._get_stem_mixer()
+        if not mixer:
+            return False
+
+        panel_visible = bool(getattr(getattr(self, "stem_separator_card", None), "is_expanded", False))
+        has_rows = bool(getattr(mixer, "rows", []))
+        has_duration = float(getattr(mixer, "duration", 0.0) or 0.0) > 0
+        return has_rows and has_duration and (panel_visible or bool(getattr(mixer, "is_playing", False)))
+
+    def _get_stem_mixer(self):
+        panel = getattr(self, "stem_separator_panel", None)
+        return getattr(panel, "results_panel", None) if panel else None
+
+    def _set_transport_shortcut_target(self, target: str):
+        if target in {"player", "editor", "stems"}:
+            self._transport_shortcut_target = target
+
+    def _transport_target_available(self, target: str) -> bool:
+        """Comprueba si el transporte guardado sigue siendo usable."""
+        if target == "editor":
+            return self._editor_shortcuts_available()
+        if target == "stems":
+            return self._stem_mixer_shortcuts_available()
+        if target == "player":
+            player = getattr(self, "player", None)
+            return bool(player and getattr(player, "is_loaded", False))
+        return False
+
+    def _active_shortcut_target(self):
+        """Decide qué reproductor responde a los atajos de transporte."""
+        editor = getattr(self, "track_editor", None)
+        mixer = self._get_stem_mixer()
+        player = getattr(self, "player", None)
+
+        retained_target = getattr(self, "_transport_shortcut_target", "player")
+        if self._transport_target_available(retained_target):
+            return retained_target
+
+        if mixer and getattr(mixer, "is_playing", False):
+            return "stems"
+
+        if editor and getattr(editor, "is_loaded", False):
+            if getattr(editor, "is_playing", False) or getattr(editor, "is_paused", False):
+                return "editor"
+
+        if player and getattr(player, "is_loaded", False):
+            if getattr(player, "is_playing", False) or getattr(player, "is_paused", False):
+                return "player"
+
+        if self._editor_shortcuts_available():
+            return "editor"
+
+        if self._stem_mixer_shortcuts_available():
+            return "stems"
+
+        if player and getattr(player, "is_loaded", False):
+            return "player"
+
+        return None
+
+    def _shortcut_toggle_play_pause(self, event=None):
+        if self._shortcut_should_ignore(event):
+            return None
+
+        target = self._active_shortcut_target()
+        try:
+            if target == "editor":
+                self._set_transport_shortcut_target("editor")
+                self.track_editor.toggle_play_selection()
+                return "break"
+            if target == "stems":
+                mixer = self._get_stem_mixer()
+                if mixer:
+                    self._set_transport_shortcut_target("stems")
+                    mixer.toggle_play()
+                    return "break"
+            if target == "player" and hasattr(self, "player"):
+                self._set_transport_shortcut_target("player")
+                self.player.toggle_play_pause()
+                return "break"
+        except Exception as e:
+            log_exception("[APP] Error ejecutando atajo play/pausa", e)
+        return None
+
+    def _shortcut_seek(self, seconds: float):
+        if self._shortcut_should_ignore():
+            return None
+
+        target = self._active_shortcut_target()
+        try:
+            if target == "editor":
+                self._set_transport_shortcut_target("editor")
+                self.track_editor.skip_seconds(seconds)
+                return "break"
+            if target == "stems":
+                self._set_transport_shortcut_target("stems")
+                self._seek_stem_mixer(seconds)
+                return "break"
+            if target == "player":
+                self._set_transport_shortcut_target("player")
+                self._seek_player(seconds)
+                return "break"
+        except Exception as e:
+            log_exception("[APP] Error ejecutando atajo de salto", e)
+        return None
+
+    def _seek_player(self, seconds: float):
+        player = getattr(self, "player", None)
+        if not player or not getattr(player, "is_loaded", False):
+            return
+
+        player.update_current_position()
+        duration = float(getattr(player, "duration", 0.0) or 0.0)
+        new_position = max(0.0, min(duration, float(getattr(player, "position", 0.0) or 0.0) + seconds))
+
+        if getattr(player, "is_playing", False):
+            player.play_from_position(new_position)
+            return
+
+        player.position = new_position
+        player.start_offset = new_position
+        if getattr(player, "is_paused", False):
+            try:
+                pygame.mixer.music.stop()
+            except Exception:
+                pass
+            player.is_paused = False
+            player.has_audio_focus = False
+            player.set_play_pause_visual(False)
+
+        progress = new_position / duration if duration else 0.0
+        player.draw_seek_bar_with_hover(progress)
+        player.current_time_label.configure(text=format_time(new_position))
+
+    def _seek_stem_mixer(self, seconds: float):
+        mixer = self._get_stem_mixer()
+        if not mixer:
+            return
+
+        duration = float(getattr(mixer, "duration", 0.0) or 0.0)
+        if duration <= 0:
+            return
+
+        new_position = max(0.0, min(duration, float(getattr(mixer, "position", 0.0) or 0.0) + seconds))
+        mixer.position = new_position
+        mixer._last_tick = time.perf_counter()
+        if getattr(mixer, "is_playing", False):
+            try:
+                mixer.audio_engine.seek(new_position, mixer._stem_audio_state)
+            except Exception:
+                pass
+        mixer._refresh_all_rows()
+
+    def _shortcut_mark_editor_start(self, event=None):
+        if self._shortcut_should_ignore(event) or not self._editor_shortcuts_available():
+            return None
+        self.track_editor.mark_start_here()
+        return "break"
+
+    def _shortcut_mark_editor_end(self, event=None):
+        if self._shortcut_should_ignore(event) or not self._editor_shortcuts_available():
+            return None
+        self.track_editor.mark_end_here()
+        return "break"
+
+    def _shortcut_fit_editor(self, event=None):
+        if self._shortcut_should_ignore(event) or not self._editor_shortcuts_available():
+            return None
+        self.track_editor.zoom_fit()
+        return "break"
+
+    def _shortcut_zoom_editor_in(self, event=None):
+        if self._shortcut_should_ignore(event) or not self._editor_shortcuts_available():
+            return None
+        self.track_editor.zoom_in()
+        return "break"
+
+    def _shortcut_zoom_editor_out(self, event=None):
+        if self._shortcut_should_ignore(event) or not self._editor_shortcuts_available():
+            return None
+        self.track_editor.zoom_out()
+        return "break"
+
+    def _shortcut_previous_track(self, event=None):
+        if self._shortcut_should_ignore(event) or not hasattr(self, "player"):
+            return None
+        self.player.previous_track()
+        return "break"
+
+    def _shortcut_next_track(self, event=None):
+        if self._shortcut_should_ignore(event) or not hasattr(self, "player"):
+            return None
+        self.player.next_track()
+        return "break"
 
     def _button_style(self, kind="normal"):
         if kind == "accent":
@@ -554,7 +902,7 @@ class DownloaderApp(ctk.CTk):
         self.stem_separator_card = SectionCard(
             self.main_frame,
             title="Separador de stems",
-            icon="icon:analysis",
+            icon="icon:waveform",
             subtitle="Experimental: elige una canción fija y prepara separación vocal/instrumental o 4 stems.",
             start_expanded=False,
             on_expand=lambda: self.stem_separator_panel.activate_panel() if hasattr(self, "stem_separator_panel") else None,
@@ -568,7 +916,7 @@ class DownloaderApp(ctk.CTk):
             get_output_folder=lambda: self.output_folder,
             get_library_files=lambda: list(self.player.library_files) if hasattr(self, "player") else [],
             log_callback=self.log,
-            on_mixer_play_start=self.stop_audio_for_stems,
+            on_mixer_play_start=self.prepare_stem_mixer_playback,
             on_send_stem_to_editor=self.send_stem_to_editor,
             audio_session=self.audio_session,
         )
@@ -578,7 +926,7 @@ class DownloaderApp(ctk.CTk):
         self.track_editor = TrackEditor(
             self.main_frame,
             get_current_file=self.get_current_track_for_editor,
-            stop_main_player=self.stop_player_for_editor,
+            stop_main_player=self.prepare_editor_playback,
             restore_main_player=self.restore_player_after_editor,
             audio_session=self.audio_session,
             log_callback=self.log,
@@ -618,6 +966,14 @@ class DownloaderApp(ctk.CTk):
                 self.track_editor.external_stop()
         except Exception as e:
             log_exception("[APP] Error parando editor antes de reproducir stems", e)
+
+    def prepare_stem_mixer_playback(self):
+        self._set_transport_shortcut_target("stems")
+        self.stop_audio_for_stems()
+
+    def prepare_editor_playback(self):
+        self._set_transport_shortcut_target("editor")
+        self.stop_player_for_editor()
 
     def stop_player_for_editor(self, stop_stems: bool = True):
         """
@@ -683,6 +1039,7 @@ class DownloaderApp(ctk.CTk):
         return
 
     def stop_editor_if_player_starts(self):
+        self._set_transport_shortcut_target("player")
         self.stop_stem_mixer_if_other_audio_starts()
         """
         Lo llama el reproductor inferior justo antes de sonar.
@@ -785,6 +1142,13 @@ class DownloaderApp(ctk.CTk):
     def choose_folder(self):
         folder = filedialog.askdirectory()
         if folder:
+            if not is_writable_folder(folder):
+                messagebox.showerror(
+                    "Carpeta no válida",
+                    "No se puede escribir en esa carpeta. Elige otra carpeta de trabajo.",
+                )
+                self.log(f"Carpeta rechazada porque no permite escritura: {folder}")
+                return
             self.output_folder = folder
             set_last_output_folder(self.output_folder)
             self.update_work_folder_labels()
@@ -1285,7 +1649,7 @@ class DownloaderApp(ctk.CTk):
         Analiza dentro de un hilo interno usando un WAV ligero cacheado.
 
         Motivo:
-        En portable, lanzar otro DescargadorLocal.exe solo para analizar obligaba a
+        En portable, lanzar otro StemForge.exe solo para analizar obligaba a
         PyInstaller a arrancar de nuevo e importar librosa/scipy/numpy, provocando
         timeouts falsos en el primer análisis.
         """

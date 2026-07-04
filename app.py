@@ -1,4 +1,4 @@
-﻿# FastSamplerDownloaderEditor (FSDLE)
+# StemForge
 # Desarrollado por OtonH8ing-py
 # Copyright 2026 OtonH8ing-py. MIT License.
 import sys
@@ -19,6 +19,11 @@ def main():
     ctk.set_default_color_theme("blue")
 
     app = DownloaderApp()
+    try:
+        import pyi_splash
+        pyi_splash.close()
+    except Exception:
+        pass
     app.mainloop()
 
 

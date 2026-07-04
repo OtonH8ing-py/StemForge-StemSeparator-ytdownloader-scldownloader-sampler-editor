@@ -5,7 +5,7 @@ import re
 
 
 def safe_folder_name(name: str) -> str:
-    clean = re.sub(r'[<>:"/\\|?*\x00-\x1F]', "_", name).strip()
+    clean = re.sub(r'[<>:"/\\|*\x00-\x1F]', "_", name).strip()
     clean = re.sub(r"\s+", " ", clean)
     return clean[:120] or "audio"
 

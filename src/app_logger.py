@@ -48,7 +48,7 @@ def _write_log_line(timestamp: str, text: str) -> None:
 def get_appdata_dir() -> str:
     """
     Carpeta persistente para logs/cache/config de usuario.
-    En Windows usa AppData/Local/FastSamplerDownloaderEditor si puede.
+    En Windows usa AppData/Local/StemForge si puede.
     """
     local_appdata = os.getenv("LOCALAPPDATA")
     if local_appdata:
@@ -56,7 +56,7 @@ def get_appdata_dir() -> str:
     else:
         base = Path.home() / "AppData" / "Local"
 
-    path = base / "FastSamplerDownloaderEditor"
+    path = base / "StemForge"
     path.mkdir(parents=True, exist_ok=True)
     return str(path)
 

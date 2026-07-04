@@ -1,10 +1,11 @@
-﻿import os
+import os
 import sys
 from pathlib import Path
 
-APP_NAME = "FastSamplerDownloaderEditor"
-APP_SHORT_NAME = "FSDLE"
-APP_VERSION = "0.6.14.0-rc1"
+APP_NAME = "StemForge"
+APP_SHORT_NAME = "StemForge"
+APP_TAGLINE = "Sampler - Downloader - Stem & Audio Editor"
+APP_VERSION = "1.0.0"
 APP_AUTHOR = "OtonH8ing-py"
 APP_COPYRIGHT = "Copyright 2026 OtonH8ing-py. MIT License."
 APP_CONTACT = "adrianoton99@outlook.es"
@@ -50,7 +51,7 @@ SEEK_BAR_HEIGHT = 38
 
 PLAYER_TEMP_FOLDER = os.path.join(
     Path(os.getenv("TEMP", Path.home())),
-    "FSDLEPlayer"
+    "StemForgePlayer"
 )
 
 
@@ -59,14 +60,14 @@ def get_app_base_path() -> str:
     Devuelve la carpeta base de recursos de la app.
 
     - Desarrollo:
-      FastSamplerDownloaderEditor/
+      StemForge/
         app.py
         src/
         bin/
 
     - PyInstaller --onedir moderno:
-      dist/FastSamplerDownloaderEditor/
-        FastSamplerDownloaderEditor.exe
+      dist/StemForge/
+        StemForge.exe
         _internal/
           bin/
           assets/

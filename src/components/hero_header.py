@@ -3,7 +3,7 @@ from pathlib import Path
 import customtkinter as ctk
 from PIL import Image
 
-from ..config import APP_VERSION, APP_BASE_PATH, APP_NAME, APP_SHORT_NAME
+from ..config import APP_VERSION, APP_BASE_PATH, APP_NAME
 from ..theme import COLORS, FONTS, SIZES
 
 
@@ -34,10 +34,10 @@ class HeroHeader(ctk.CTkFrame):
         )
         self.kicker.pack(anchor="w", pady=(0, 6))
 
-        wordmark_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_wordmark.png"
+        wordmark_path = Path(APP_BASE_PATH) / "assets" / "branding" / "stemforge_wordmark.png"
         if wordmark_path.exists():
             img = Image.open(wordmark_path)
-            self.wordmark_image = ctk.CTkImage(light_image=img, dark_image=img, size=(560, 186))
+            self.wordmark_image = ctk.CTkImage(light_image=img, dark_image=img, size=(660, 149))
             self.title = ctk.CTkLabel(self.left, text="", image=self.wordmark_image)
         else:
             self.title = ctk.CTkLabel(
@@ -66,7 +66,7 @@ class HeroHeader(ctk.CTkFrame):
         self.right.grid(row=0, column=1, padx=(0, 22), pady=20, sticky="e")
         self.right.grid_propagate(False)
 
-        mark_path = Path(APP_BASE_PATH) / "assets" / "branding" / "fsdle_logo_mark.png"
+        mark_path = Path(APP_BASE_PATH) / "assets" / "branding" / "stemforge_logo_mark.png"
         if mark_path.exists():
             img = Image.open(mark_path)
             self.mark_image = ctk.CTkImage(light_image=img, dark_image=img, size=(62, 62))
@@ -82,7 +82,7 @@ class HeroHeader(ctk.CTkFrame):
 
         self.brand_short = ctk.CTkLabel(
             self.right,
-            text=APP_SHORT_NAME,
+            text=APP_NAME,
             font=("Arial", 15, "bold"),
             text_color=COLORS["text_strong"],
         )

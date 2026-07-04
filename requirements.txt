@@ -8,4 +8,3 @@ scipy
 audioread
 pygame-ce
 pillow
-onnxruntime

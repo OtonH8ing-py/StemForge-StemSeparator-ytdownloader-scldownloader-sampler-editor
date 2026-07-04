@@ -1,4 +1,4 @@
-import customtkinter as ctk
+﻿import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
 from .icon_loader import IconStore
@@ -106,3 +106,4 @@ class SectionCard(ctk.CTkFrame):
 
             if self.on_expand:
                 self.on_expand()
+

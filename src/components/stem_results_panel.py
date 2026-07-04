@@ -1,3 +1,12 @@
+"""
+Mixer visual de stems.
+
+Este módulo muestra las pistas separadas, dibuja sus waveforms coloreadas,
+aplica mute/solo/volumen y permite exportar la mezcla. A diferencia del editor
+de pista, aquí no hay zoom: se prioriza una vista completa y estable de todos
+los stems para mezclar rápido.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -46,6 +55,13 @@ class StemRowState:
 
 
 class StemWaveformCanvas(ctk.CTkCanvas):
+    """
+    Canvas ligero para una waveform de stem.
+
+    Mantiene pocos objetos Tk y usa imágenes/cache cuando puede. La prioridad es
+    que mute/solo/playhead respondan fluidos aunque haya varias pistas visibles.
+    """
+
     def __init__(
         self,
         master,
@@ -817,7 +833,7 @@ class StemTimelineCanvas(ctk.CTkCanvas):
 
 class StemStreamMixer:
     """
-    Motor de reproducción multipista v36.11.0.
+    Motor de reproducción multipista del separador.
 
     Estrategia:
     - Convierte cada stem a WAV PCM s16 stereo con la frecuencia del mixer de pygame.
@@ -1240,6 +1256,14 @@ class StemStreamMixer:
 
 
 class StemResultsPanel(ctk.CTkFrame):
+    """
+    Panel que une UI, transporte y exportación del mixer de stems.
+
+    `StemStreamMixer` se encarga del audio; este panel mantiene estado visual,
+    filas, presets y sincronización de playhead. MainWindow le avisa cuando otro
+    reproductor toma foco mediante `external_stop`.
+    """
+
     DEMO_DURATION = 180.0
     TRACK_LEFT_OFFSET = 246
     TRACK_RIGHT_OFFSET = 12
@@ -1422,7 +1446,7 @@ class StemResultsPanel(ctk.CTkFrame):
         status_color = COLORS["accent"] if self._using_real_waveforms else COLORS["muted"]
         ctk.CTkLabel(
             header,
-            text=f" · {status_text}",
+            text=f" - {status_text}",
             font=FONTS["small"],
             text_color=status_color,
         ).pack(side="left", padx=(6, 0))
@@ -1450,7 +1474,20 @@ class StemResultsPanel(ctk.CTkFrame):
         self.export_mix_button.pack(side="right", padx=(10, 0))
 
         if output_dir:
-            ctk.CTkButton(header, text="Abrir carpeta", width=120, height=30, command=lambda: open_folder(output_dir), fg_color=COLORS["card_2"], hover_color=COLORS["card_hover"], text_color=COLORS["text"], corner_radius=12, font=FONTS["button"]).pack(side="right")
+            ctk.CTkButton(
+                header,
+                text="Abrir carpeta",
+                image=self.icons.get("open_folder", size=(16, 16), variant="cyan"),
+                compound="left",
+                width=130,
+                height=30,
+                command=lambda: open_folder(output_dir),
+                fg_color=COLORS["card_2"],
+                hover_color=COLORS["card_hover"],
+                text_color=COLORS["text"],
+                corner_radius=12,
+                font=FONTS["button"],
+            ).pack(side="right")
 
         preset_row = ctk.CTkFrame(self, fg_color="transparent")
         preset_row.pack(fill="x", pady=(2, 6))

@@ -1,3 +1,11 @@
+"""
+Servicio de separación de stems.
+
+La UI no llama directamente a Demucs o MDXNet. Construye un `StemJobRequest` y
+lo entrega a este servicio, que selecciona backend, valida modelo/opciones y
+manda el trabajo al TaskManager para no bloquear Tk.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,10 +39,11 @@ class StemJobResult:
 
 class StemService:
     """
-    Servicio central de separación de stems.
+    Fachada estable entre la interfaz y los motores reales.
 
-    Servicio central de separación de stems.
-    Usa TaskManager para ejecutar Demucs y MDXNet sin bloquear la interfaz.
+    Mantiene el registro de modelos y los backends activos. También concentra
+    las comprobaciones de instalación/GPU para que el panel visual solo tenga
+    que preguntar por estados simples.
     """
 
     def __init__(self, task_manager: TaskManager):
@@ -45,34 +54,38 @@ class StemService:
             "mdx": MDXBackend(),
         }
 
-
-
-    def probe_mdx(self) -> MDXProbeResult:
+    def probe_mdx(self, *, force: bool = False) -> MDXProbeResult:
         backend = self.backends.get("mdx")
         if not isinstance(backend, MDXBackend):
             raise RuntimeError("Backend MDX no está registrado")
-        return backend.probe()
+        return backend.probe(force=force)
 
-    def mdx_status_line(self) -> str:
+    def mdx_status_line(self, *, force: bool = False) -> str:
         backend = self.backends.get("mdx")
         if not isinstance(backend, MDXBackend):
             return "MDX: backend no registrado"
         try:
-            return backend.status_line()
+            return backend.status_line(force=force)
         except Exception as exc:
-            return f"MDX: error al comprobar instalación · {exc}"
+            return f"MDX: error al comprobar instalación - {exc}"
 
-    def probe_demucs(self) -> DemucsProbeResult:
+    def probe_demucs(self, *, force: bool = False) -> DemucsProbeResult:
         backend = self.backends.get("demucs")
         if not isinstance(backend, DemucsBackend):
             raise RuntimeError("Backend Demucs no está registrado")
-        return backend.probe()
+        return backend.probe(force=force)
 
-    def demucs_status_line(self) -> str:
+    def probe_demucs_cuda_quick(self, *, force: bool = False) -> bool:
+        backend = self.backends.get("demucs")
+        if not isinstance(backend, DemucsBackend):
+            return False
+        return backend.probe_cuda_quick(force=force)
+
+    def demucs_status_line(self, *, force: bool = False) -> str:
         try:
-            probe = self.probe_demucs()
+            probe = self.probe_demucs(force=force)
         except Exception as exc:
-            return f"Demucs: error al comprobar instalación · {exc}"
+            return f"Demucs: error al comprobar instalación - {exc}"
 
         torch = "OK" if probe.torch_available else "no detectado"
         device = "CUDA/GPU" if probe.cuda_available else "CPU"
@@ -80,14 +93,14 @@ class StemService:
         py_name = "venv_demucs" if ".venv_demucs" in str(probe.python_executable).lower() else "venv app"
 
         if not probe.available:
-            return f"Demucs: no instalado · PyTorch: {torch}"
+            return f"Demucs: no instalado - PyTorch: {torch}"
 
         if getattr(probe, "torchcodec_required", False):
             torchcodec = "OK" if getattr(probe, "torchcodec_encoder_available", False) else "falta"
-            return f"Demucs: detectado ({source}) · {py_name} · PyTorch: {torch} · TorchCodec: {torchcodec} · dispositivo: {device}"
+            return f"Demucs: detectado ({source}) - {py_name} - PyTorch: {torch} - TorchCodec: {torchcodec} - dispositivo: {device}"
 
-        ta = getattr(probe, "torchaudio_version", None) or "?"
-        return f"Demucs: detectado ({source}) · {py_name} · PyTorch: {torch} · torchaudio: {ta} · dispositivo: {device}"
+        ta = getattr(probe, "torchaudio_version", None) or ""
+        return f"Demucs: detectado ({source}) - {py_name} - PyTorch: {torch} - torchaudio: {ta} - dispositivo: {device}"
 
     def available_models(self):
         return self.models.all()

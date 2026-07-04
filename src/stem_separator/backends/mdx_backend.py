@@ -1,3 +1,11 @@
+"""
+Backend MDXNet mediante audio-separator.
+
+Este módulo mantiene aislada la integración con el entorno MDX: localiza modelos,
+comprueba ONNX Runtime/CUDA, prepara opciones de separación y ejecuta el proceso
+en un subproceso oculto para que la interfaz no se bloquee.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,6 +14,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 from ...app_logger import (
@@ -38,6 +47,25 @@ MDX_MODEL_PROFILES = {
 }
 
 
+
+def _build_mdx_subprocess_env() -> dict[str, str]:
+    """Prepara PATH para que audio-separator encuentre FFmpeg/FFprobe incluidos con StemForge."""
+    env = os.environ.copy()
+    bundled_bin = Path(APP_BASE_PATH) / "bin"
+    path_parts = []
+    if bundled_bin.exists():
+        path_parts.append(str(bundled_bin))
+        ffmpeg = bundled_bin / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        ffprobe = bundled_bin / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+        if ffmpeg.exists():
+            env["FFMPEG_BINARY"] = str(ffmpeg)
+            env["IMAGEIO_FFMPEG_EXE"] = str(ffmpeg)
+        if ffprobe.exists():
+            env["FFPROBE_BINARY"] = str(ffprobe)
+    path_parts.append(env.get("PATH", ""))
+    env["PATH"] = os.pathsep.join([p for p in path_parts if p])
+    return env
+
 @dataclass(frozen=True, slots=True)
 class MDXProbeResult:
     available: bool
@@ -53,19 +81,25 @@ class MDXProbeResult:
 
 class MDXBackend:
     """
-    Backend MDXNet usando audio-separator en .venv_mdx.
+    Adaptador entre StemService y la separación vocal/instrumental MDX.
 
-    GPU:
+    GPU real:
     - PyTorch debe detectar CUDA.
     - onnxruntime-gpu debe exponer CUDAExecutionProvider.
     - Si el usuario no marca GPU, ocultamos CUDA al subprocess para forzar CPU.
+
+    La UI no necesita conocer estos detalles; solo consulta si el backend está
+    listo, qué modelos hay y si GPU está disponible.
     """
 
     EXPECTED_STEMS = ("vocals", "instrumental")
+    PROBE_CACHE_SECONDS = 300
 
     def __init__(self, models_dir: str | None = None):
         self.models_dir = Path(models_dir or get_mdx_models_dir())
         self._last_probe: MDXProbeResult | None = None
+        self._last_probe_at = 0.0
+        self._probe_lock = threading.Lock()
 
     def _candidate_separator_executables(self) -> list[Path]:
         prepare_portable_venv(".venv_mdx")
@@ -84,10 +118,14 @@ class MDXBackend:
         for root in roots:
             candidates.extend(
                 [
-                    root / ".venv_mdx" / "Scripts" / "audio-separator.exe",
-                    root / "venv_mdx" / "Scripts" / "audio-separator.exe",
                     root / ".venv_mdx" / "Scripts" / "python.exe",
                     root / "venv_mdx" / "Scripts" / "python.exe",
+                    root / ".venv_mdx" / "Scripts" / "audio-separator.exe",
+                    root / "venv_mdx" / "Scripts" / "audio-separator.exe",
+                    root / ".venv_mdx" / "bin" / "python",
+                    root / "venv_mdx" / "bin" / "python",
+                    root / ".venv_mdx" / "bin" / "audio-separator",
+                    root / "venv_mdx" / "bin" / "audio-separator",
                 ]
             )
 
@@ -113,10 +151,13 @@ class MDXBackend:
 
     def _probe_separator_environment(self, separator_executable: str | None) -> tuple[bool, str | None, bool, tuple[str, ...]]:
         if not separator_executable:
-            return False, "No se encontro .venv_mdx/Scripts/python.exe", False, ()
+            return False, "No se encontro el entorno .venv_mdx", False, ()
 
         executable_path = Path(separator_executable)
-        python = executable_path if executable_path.name.lower() == "python.exe" else executable_path.with_name("python.exe")
+        executable_name = executable_path.name.lower()
+        is_python_launcher = executable_name.startswith("python")
+        python_name = "python.exe" if os.name == "nt" else "python"
+        python = executable_path if is_python_launcher else executable_path.with_name(python_name)
         if not python.exists():
             return True, None, False, ()
 
@@ -145,7 +186,7 @@ class MDXBackend:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                timeout=20,
+                timeout=90,
                 creationflags=get_subprocess_creationflags(),
                 startupinfo=get_subprocess_startupinfo(),
             )
@@ -160,7 +201,7 @@ class MDXBackend:
                 if line.startswith("onnx_providers="):
                     providers = tuple(part for part in line.split("=", 1)[1].split("|") if part)
                     break
-            cuda_available = "torch_cuda=True" in output and "CUDAExecutionProvider" in providers
+            cuda_available = "CUDAExecutionProvider" in providers
             return True, None, cuda_available, providers
         except Exception as exc:
             return False, f"No se pudo comprobar .venv_mdx: {exc}", False, ()
@@ -193,43 +234,65 @@ class MDXBackend:
             return None, None
         return model_hash, MDX_MODEL_PROFILES.get(model_hash)
 
-    def probe(self) -> MDXProbeResult:
-        error = None
-        try:
-            self.models_dir.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
-            error = f"No se pudo crear carpeta de modelos MDX: {exc}"
+    @staticmethod
+    def _display_model_name(_model_path: str | None) -> str:
+        """Nombre neutro para UI/logs sin exponer nombres de origen del modelo."""
+        return "modelo MDX compatible"
 
-        separator = self._separator_executable()
-        env_ok, env_error, cuda_available, onnx_providers = self._probe_separator_environment(separator)
-        models = self._list_model_files()
-        selected = models[0] if models else None
+    def probe(self, *, force: bool = False) -> MDXProbeResult:
+        if (
+            not force
+            and self._last_probe is not None
+            and time.monotonic() - self._last_probe_at < self.PROBE_CACHE_SECONDS
+        ):
+            return self._last_probe
 
-        if not separator:
-            error = "No se encontro .venv_mdx/Scripts/python.exe"
-        elif not env_ok:
-            error = env_error
-        elif not selected:
-            error = f"No hay modelos MDX en {self.models_dir}"
+        with self._probe_lock:
+            if (
+                not force
+                and self._last_probe is not None
+                and time.monotonic() - self._last_probe_at < self.PROBE_CACHE_SECONDS
+            ):
+                return self._last_probe
 
-        result = MDXProbeResult(
-            available=bool(separator and env_ok and selected),
-            separator_executable=separator,
-            models_dir=str(self.models_dir),
-            model_files=models,
-            selected_model=selected,
-            device="CUDA/audio-separator" if cuda_available else "CPU/audio-separator",
-            cuda_available=cuda_available,
-            onnx_providers=onnx_providers,
-            error=error,
-        )
-        self._last_probe = result
+            error = None
+            try:
+                self.models_dir.mkdir(parents=True, exist_ok=True)
+            except Exception as exc:
+                error = f"No se pudo crear carpeta de modelos MDX: {exc}"
+
+            separator = self._separator_executable()
+            env_ok, env_error, cuda_available, onnx_providers = self._probe_separator_environment(separator)
+            models = self._list_model_files()
+            selected = models[0] if models else None
+
+            if not separator:
+                error = "No se encontro .venv_mdx/Scripts/python.exe"
+            elif not env_ok:
+                error = env_error
+            elif not selected:
+                error = f"No hay modelos MDX en {self.models_dir}"
+
+            self._last_probe = MDXProbeResult(
+                available=bool(separator and env_ok and selected),
+                separator_executable=separator,
+                models_dir=str(self.models_dir),
+                model_files=models,
+                selected_model=selected,
+                device="CUDA/audio-separator" if cuda_available else "CPU/audio-separator",
+                cuda_available=cuda_available,
+                onnx_providers=onnx_providers,
+                error=error,
+            )
+            self._last_probe_at = time.monotonic()
+
+        result = self._last_probe
         log_to_file(
             "[MDX] probe "
             f"available={result.available} "
             f"separator={result.separator_executable or '-'} "
             f"models={len(result.model_files)} "
-            f"selected={Path(result.selected_model).name if result.selected_model else '-'} "
+            f"selected={self._display_model_name(result.selected_model)} "
             f"cuda={result.cuda_available} "
             f"providers={','.join(result.onnx_providers) or '-'} "
             f"error={result.error or '-'}"
@@ -239,19 +302,19 @@ class MDXBackend:
             log_to_file(
                 "[MDX] compatible_profile "
                 f"hash={model_hash} "
-                f"name={(mdx_profile or {}).get('name', '-') if mdx_profile else '-'} "
+                f"name={self._display_model_name(result.selected_model)} "
                 f"primary={(mdx_profile or {}).get('primary_stem', '-') if mdx_profile else '-'} "
                 f"compensate={(mdx_profile or {}).get('compensate', '-') if mdx_profile else '-'}"
             )
         return result
 
-    def status_line(self) -> str:
-        probe = self.probe()
+    def status_line(self, *, force: bool = False) -> str:
+        probe = self.probe(force=force)
         if probe.available:
             device = "GPU lista" if probe.cuda_available else "CPU"
-            return f"MDXNet: listo - {device} - {Path(probe.selected_model or '').name}"
+            return f"MDXNet: listo - {device} - {self._display_model_name(probe.selected_model)}"
         if not probe.separator_executable:
-            return "MDXNet: falta .venv_mdx/Scripts/python.exe"
+            return "MDXNet: falta entorno .venv_mdx"
         if probe.error and "onnx" in probe.error.lower():
             return "MDXNet: falta onnxruntime-gpu/onnxruntime en .venv_mdx"
         return f"MDXNet: falta modelo - carpeta: {probe.models_dir}"
@@ -262,8 +325,8 @@ class MDXBackend:
         options = options or {}
         executable = Path(probe.separator_executable)
         launcher = (
-            [str(executable), "-m", "audio_separator.utils.cli"]
-            if executable.name.lower() == "python.exe"
+            [str(executable), "-c", "from audio_separator.utils.cli import main; main()"]
+            if executable.name.lower().startswith("python")
             else [str(executable)]
         )
         command = [
@@ -298,7 +361,7 @@ class MDXBackend:
         return command
 
     def _subprocess_env(self, options: dict) -> dict[str, str]:
-        env = os.environ.copy()
+        env = _build_mdx_subprocess_env()
         executable = self._separator_executable()
         if executable:
             venv_dir = Path(executable).resolve().parents[1]
@@ -371,7 +434,7 @@ class MDXBackend:
     def separate(self, job: TaskJob, request: StemJobRequestProtocol):
         probe = self.probe()
         if not probe.separator_executable:
-            raise RuntimeError("MDXNet necesita .venv_mdx/Scripts/python.exe con audio-separator instalado.")
+            raise RuntimeError("MDXNet necesita el entorno .venv_mdx con audio-separator instalado.")
         if not probe.selected_model:
             raise RuntimeError(f"MDXNet necesita un modelo en: {probe.models_dir}")
 

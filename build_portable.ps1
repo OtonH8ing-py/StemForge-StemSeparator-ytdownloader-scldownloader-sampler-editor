@@ -1,5 +1,5 @@
 param(
-    [string]$PortableName = "FastSamplerDownloaderEditor_Portable"
+    [string]$PortableName = "StemForge_Portable"
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,6 +43,34 @@ command = $PythonExe -m venv $VenvPath
 "@ | Set-Content -LiteralPath $CfgPath -Encoding UTF8
 }
 
+function Assert-File($Path, $Message) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw $Message
+    }
+}
+
+function Assert-PortableDependency($PythonExe, $Code, $Name) {
+    Assert-File $PythonExe "Falta $Name en $PythonExe"
+    & $PythonExe -c $Code
+    if ($LASTEXITCODE -ne 0) {
+        throw "No se pudo validar $Name. Revisa el entorno: $PythonExe"
+    }
+}
+
+Write-Host "Validando dependencias completas..." -ForegroundColor Cyan
+Assert-File "bin\ffmpeg.exe" "Falta bin\ffmpeg.exe. El instalador completo debe incluir FFmpeg."
+Assert-File "bin\ffprobe.exe" "Falta bin\ffprobe.exe. El instalador completo debe incluir FFprobe."
+Assert-File ".venv_demucs\Scripts\python.exe" "Falta .venv_demucs. Ejecuta scripts\install_demucs_windows.ps1."
+Assert-File ".venv_mdx\Scripts\python.exe" "Falta .venv_mdx. Ejecuta scripts\install_mdx_windows.ps1."
+Assert-PortableDependency ".venv_demucs\Scripts\python.exe" "import torch, torchaudio, demucs; assert torch.cuda.is_available(), 'PyTorch CUDA no disponible'; print('Demucs/PyTorch CUDA OK', torch.__version__, torch.cuda.get_device_name(0))" "Demucs/PyTorch CUDA"
+Assert-PortableDependency ".venv_mdx\Scripts\python.exe" "import audio_separator, onnxruntime as ort; providers=ort.get_available_providers(); assert 'CUDAExecutionProvider' in providers, providers; print('MDXNet/audio-separator GPU OK', providers)" "MDXNet/audio-separator GPU"
+
+$MdxModels = Get-ChildItem -LiteralPath "models\mdx" -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension.ToLowerInvariant() -in @(".onnx", ".pth", ".ckpt", ".safetensors") }
+if (-not $MdxModels -or $MdxModels.Count -lt 1) {
+    throw "Falta al menos un modelo MDX en models\mdx. El instalador completo debe incluir los modelos."
+}
+
 Write-Host "Limpiando builds anteriores..." -ForegroundColor Cyan
 Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 
@@ -57,7 +85,9 @@ if (-not (Test-Path -LiteralPath $PyInstallerPython)) {
   --clean `
   --onedir `
   --windowed `
-  --name FastSamplerDownloaderEditor `
+  --name StemForge `
+  --icon "assets\branding\stemforge_logo_mark.ico" `
+  --splash "assets\branding\stemforge_splash.png" `
   --add-data "assets;assets" `
   --add-data "models;models" `
   --add-binary "bin\ffmpeg.exe;bin" `
@@ -68,7 +98,7 @@ if (-not (Test-Path -LiteralPath $PyInstallerPython)) {
   --hidden-import numpy `
   app.py
 
-$AppDir = Join-Path "dist" "FastSamplerDownloaderEditor"
+$AppDir = Join-Path "dist" "StemForge"
 $PortableDir = Join-Path "dist" $PortableName
 
 Write-Host "Preparando carpeta portable completa..." -ForegroundColor Cyan
@@ -97,25 +127,33 @@ else {
     Write-Host "Aviso: no se pudo localizar el runtime Python 3.11 base de los venvs." -ForegroundColor Yellow
 }
 
+Write-Host "Validando portable final..." -ForegroundColor Cyan
+Assert-PortableDependency (Join-Path $PortableDir ".venv_demucs\Scripts\python.exe") "import torch, torchaudio, demucs; import torch.testing._comparison; assert torch.cuda.is_available(), 'PyTorch CUDA no disponible en portable'; print('Portable Demucs/PyTorch CUDA OK', torch.__version__, torch.cuda.get_device_name(0))" "Demucs/PyTorch CUDA portable"
+Assert-PortableDependency (Join-Path $PortableDir ".venv_mdx\Scripts\python.exe") "import audio_separator, onnxruntime as ort; providers=ort.get_available_providers(); assert 'CUDAExecutionProvider' in providers, providers; print('Portable MDXNet/audio-separator GPU OK', providers)" "MDXNet/audio-separator GPU portable"
+
 $DemucsCacheSource = Join-Path $env:USERPROFILE ".cache\torch\hub\checkpoints"
 if (Test-Path -LiteralPath $DemucsCacheSource) {
     Write-Host "Copiando checkpoints cacheados de Demucs..." -ForegroundColor Cyan
     $DemucsCacheDest = Join-Path $PortableDir "_internal\models\demucs\hub\checkpoints"
     New-Item -ItemType Directory -Force -Path $DemucsCacheDest | Out-Null
-    Get-ChildItem -LiteralPath $DemucsCacheSource -File | ForEach-Object {
+    $CheckpointFiles = Get-ChildItem -LiteralPath $DemucsCacheSource -File
+    if (-not $CheckpointFiles -or $CheckpointFiles.Count -lt 1) {
+        throw "La carpeta de checkpoints de Demucs existe, pero esta vacia: $DemucsCacheSource"
+    }
+    $CheckpointFiles | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $DemucsCacheDest -Force
     }
 }
 else {
-    Write-Host "Aviso: no hay checkpoints de Demucs en la cache local; puede necesitar internet en el primer uso." -ForegroundColor Yellow
+    throw "No hay checkpoints de Demucs en la cache local ($DemucsCacheSource). Ejecuta Demucs una vez antes de crear el instalador completo."
 }
 
 $ReadmePath = Join-Path $PortableDir "LEEME_PORTABLE.txt"
 @"
-FastSamplerDownloaderEditor portable
+StemForge portable
 
 Ejecutar:
-  FastSamplerDownloaderEditor.exe
+  StemForge.exe
 
 Incluye:
   - FFmpeg/FFprobe en _internal/bin
@@ -138,4 +176,4 @@ Write-Host "Carpeta:" -ForegroundColor Yellow
 Write-Host $PortableDir
 Write-Host ""
 Write-Host "Ejecutable:" -ForegroundColor Yellow
-Write-Host (Join-Path $PortableDir "FastSamplerDownloaderEditor.exe")
+Write-Host (Join-Path $PortableDir "StemForge.exe")

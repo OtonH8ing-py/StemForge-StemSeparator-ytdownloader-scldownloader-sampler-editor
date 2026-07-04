@@ -1,6 +1,6 @@
-# Checklist de estabilidad FSDLE
+# Checklist de estabilidad StemForge
 
-Versión objetivo: `0.6.14.0-rc1`
+Versión: `1.0.0`
 
 ## Antes de hacer commit
 

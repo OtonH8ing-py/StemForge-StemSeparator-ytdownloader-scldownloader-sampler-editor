@@ -11,7 +11,7 @@ def main(file_path: str | None = None) -> int:
 
     IMPORTANTE v33.5:
     En PyInstaller el proceso se arranca como:
-        DescargadorLocal.exe --analyze-audio-worker "archivo"
+        StemForge.exe --analyze-audio-worker "archivo"
     Por eso aceptamos file_path directo o lo resolvemos desde sys.argv.
     """
     if file_path is None:

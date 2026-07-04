@@ -34,7 +34,7 @@ def _start_perf_worker():
 
     thread = threading.Thread(
         target=worker,
-        name="FSDLEPerfLogger",
+        name="StemForgePerfLogger",
         daemon=True
     )
     thread.start()

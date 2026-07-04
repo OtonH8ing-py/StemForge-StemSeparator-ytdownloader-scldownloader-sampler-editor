@@ -1,3 +1,11 @@
+"""
+Reproductor integrado de StemForge.
+
+Gestiona la biblioteca local del workspace, genera previews reproducibles cuando
+hace falta y controla el transporte fijo inferior. Comparte `pygame.mixer.music`
+con el editor, así que avisa a MainWindow antes de tomar foco de audio.
+"""
+
 import os
 import time
 import uuid
@@ -25,15 +33,16 @@ PLAYER_BUTTON_HEIGHT = 46
 PLAYER_ICON_SIZE = (26, 26)
 PLAYER_NAV_ICON_SIZE = (22, 22)
 
+
 class IntegratedPlayer(ctk.CTkFrame):
     """
     Reproductor fijo inferior.
 
-    v13:
-    - Centro real del reproductor mejor ajustado.
-    - Título largo con marquee.
-    - Carga automáticamente una canción reproducible al arrancar si existe.
-    - Cuando termina una canción, pasa a la siguiente y sigue reproduciendo.
+    Responsabilidades:
+    - mantener la lista reproducible del workspace;
+    - cargar automáticamente una pista si existe;
+    - coordinar play/pause/seek con la barra inferior;
+    - ceder/tomar foco de audio frente a editor y mixer de stems.
     """
 
     def __init__(self, parent, log_callback=None, on_track_changed=None, on_play_start=None, audio_session=None):
@@ -887,6 +896,10 @@ class IntegratedPlayer(ctk.CTkFrame):
                 return
 
             if self.is_paused:
+                try:
+                    self.on_play_start()
+                except Exception:
+                    pass
                 self.is_paused = False
                 self.is_playing = True
                 self.start_time = time.time()

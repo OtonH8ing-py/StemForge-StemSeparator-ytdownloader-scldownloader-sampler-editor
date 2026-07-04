@@ -1,10 +1,24 @@
+"""
+Backend Demucs.
+
+Responsabilidades:
+- localizar el Python correcto de Demucs en desarrollo, portable o instalación;
+- comprobar PyTorch/CUDA sin bloquear la UI;
+- construir el comando `python -m demucs ...`;
+- normalizar la salida para que el mixer siempre encuentre los stems esperados.
+"""
+
 from __future__ import annotations
+
+import os
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from ...config import APP_BASE_PATH, APP_RUNTIME_PATH
@@ -21,6 +35,24 @@ from ..stem_paths import build_stem_engine_output_dir
 from ..stem_models import StemMode
 from ..stem_service_types import StemJobRequestProtocol
 
+
+def _build_demucs_subprocess_env() -> dict[str, str]:
+    """Prepara PATH para que Demucs encuentre FFmpeg/FFprobe incluidos con StemForge."""
+    env = os.environ.copy()
+    bundled_bin = Path(APP_BASE_PATH) / "bin"
+    path_parts = []
+    if bundled_bin.exists():
+        path_parts.append(str(bundled_bin))
+        ffmpeg = bundled_bin / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        ffprobe = bundled_bin / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+        if ffmpeg.exists():
+            env["FFMPEG_BINARY"] = str(ffmpeg)
+            env["IMAGEIO_FFMPEG_EXE"] = str(ffmpeg)
+        if ffprobe.exists():
+            env["FFPROBE_BINARY"] = str(ffprobe)
+    path_parts.append(env.get("PATH", ""))
+    env["PATH"] = os.pathsep.join([p for p in path_parts if p])
+    return env
 
 @dataclass(frozen=True, slots=True)
 class DemucsProbeResult:
@@ -47,13 +79,24 @@ class DemucsCommandPlan:
 
 
 class DemucsBackend:
+    """
+    Adaptador entre StemService y Demucs.
+
+    El probe completo valida instalación y dependencias; `probe_cuda_quick` se
+    usa para activar/desactivar la casilla GPU de la UI sin importar Demucs ni
+    torchaudio en el arranque.
+    """
+
     DEFAULT_MODEL = "htdemucs"
     EXPECTED_FOUR_STEMS = ("vocals", "drums", "bass", "other")
     EXPECTED_VOCAL_INSTRUMENTAL = ("vocals", "instrumental")
+    PROBE_CACHE_SECONDS = 300
 
     def __init__(self, python_executable: str | None = None):
         self.python_executable = python_executable or sys.executable
         self._last_probe: DemucsProbeResult | None = None
+        self._last_probe_at = 0.0
+        self._probe_lock = threading.Lock()
 
     def _candidate_pythons(self) -> list[str]:
         prepare_portable_venv(".venv_demucs")
@@ -73,6 +116,8 @@ class DemucsBackend:
             for rel in (
                 Path(".venv_demucs") / "Scripts" / "python.exe",
                 Path("venv_demucs") / "Scripts" / "python.exe",
+                Path(".venv_demucs") / "bin" / "python",
+                Path("venv_demucs") / "bin" / "python",
             ):
                 p = root / rel
                 if p.exists():
@@ -90,21 +135,38 @@ class DemucsBackend:
                 out.append(str(c))
         return out
 
-    def probe(self) -> DemucsProbeResult:
-        results = []
-        for candidate in self._candidate_pythons():
-            r = self._probe_candidate(candidate)
-            results.append(r)
-            if r.available and r.torch_available and self._probe_can_save(r):
-                self._last_probe = r
-                break
-        else:
-            self._last_probe = next(
-                (r for r in results if r.available),
-                results[0]
-                if results
-                else self._probe_candidate(self.python_executable),
-            )
+    def probe(self, *, force: bool = False) -> DemucsProbeResult:
+        if (
+            not force
+            and self._last_probe is not None
+            and time.monotonic() - self._last_probe_at < self.PROBE_CACHE_SECONDS
+        ):
+            return self._last_probe
+
+        with self._probe_lock:
+            if (
+                not force
+                and self._last_probe is not None
+                and time.monotonic() - self._last_probe_at < self.PROBE_CACHE_SECONDS
+            ):
+                return self._last_probe
+
+            results = []
+            for candidate in self._candidate_pythons():
+                r = self._probe_candidate(candidate)
+                results.append(r)
+                if r.available and r.torch_available and self._probe_can_save(r):
+                    self._last_probe = r
+                    break
+            else:
+                self._last_probe = next(
+                    (r for r in results if r.available),
+                    results[0]
+                    if results
+                    else self._probe_candidate(self.python_executable),
+                )
+            self._last_probe_at = time.monotonic()
+
         r = self._last_probe
         log_to_file(
             f"[DEMUCS] selected python={r.python_executable} available={r.available} torch={r.torch_available} torch_ver={r.torch_version} torchaudio={r.torchaudio_version} cuda={r.cuda_available} torchcodec_required={r.torchcodec_required} torchcodec={r.torchcodec_available} encoder={r.torchcodec_encoder_available} error={r.error}"
@@ -140,7 +202,7 @@ class DemucsBackend:
                 code = (
                     "import importlib.util\n"
                     "print('demucs=' + str(importlib.util.find_spec('demucs') is not None))\n"
-                    "try:\n import torch\n print('torch=True')\n print('torch_version=' + str(torch.__version__))\n print('cuda=' + str(torch.cuda.is_available()))\nexcept Exception as e:\n print('torch=False')\n print('cuda=False')\n print('torch_error=' + str(e))\n"
+                    "try:\n import torch\n print('torch=True')\n print('torch_version=' + str(torch.__version__))\n print('cuda=' + str(torch.cuda.is_available()))\n print('cuda_devices=' + str(torch.cuda.device_count() if torch.cuda.is_available() else 0))\n print('cuda_name=' + str(torch.cuda.get_device_name(0) if torch.cuda.is_available() and torch.cuda.device_count() > 0 else '-'))\nexcept Exception as e:\n print('torch=False')\n print('cuda=False')\n print('torch_error=' + str(e))\n"
                     "try:\n import torchaudio\n print('torchaudio_version=' + str(torchaudio.__version__))\nexcept Exception as e:\n print('torchaudio_version=')\n print('torchaudio_error=' + str(e))\n"
                     "print('torchcodec=' + str(importlib.util.find_spec('torchcodec') is not None))\n"
                     "try:\n from torchcodec.encoders import AudioEncoder\n print('torchcodec_encoder=True')\nexcept Exception as e:\n print('torchcodec_encoder=False')\n print('torchcodec_error=' + str(e))\n"
@@ -149,26 +211,38 @@ class DemucsBackend:
                     [candidate, "-c", code],
                     capture_output=True,
                     text=True,
-                    timeout=14,
+                    timeout=90,
                     creationflags=get_subprocess_creationflags(),
                     startupinfo=get_subprocess_startupinfo(),
                 )
                 output = (completed.stdout or "") + "\n" + (completed.stderr or "")
                 demucs_module = "demucs=True" in output
                 torch_available = "torch=True" in output
-                cuda_available = "cuda=True" in output
+                cuda_line = False
+                cuda_devices = 0
                 torchcodec_available = "torchcodec=True" in output
                 torchcodec_encoder_available = "torchcodec_encoder=True" in output
                 for line in output.splitlines():
-                    if line.startswith("torch_version="):
+                    if line.strip() == "cuda=True":
+                        cuda_line = True
+                    elif line.startswith("cuda_devices="):
+                        try:
+                            cuda_devices = int(line.split("=", 1)[1].strip() or "0")
+                        except Exception:
+                            cuda_devices = 0
+                    elif line.startswith("torch_version="):
                         torch_version = line.split("=", 1)[1].strip() or None
                     elif line.startswith("torchaudio_version="):
                         torchaudio_version = line.split("=", 1)[1].strip() or None
+                    elif line.startswith("torch_error=") and not torch_available:
+                        error = line.split("=", 1)[1].strip() or error
                     elif (
                         line.startswith("torchcodec_error=")
                         and not torchcodec_encoder_available
+                        and not error
                     ):
                         error = line.split("=", 1)[1].strip() or error
+                cuda_available = cuda_line and cuda_devices > 0
                 if completed.returncode != 0:
                     error = output.strip() or f"probe returncode={completed.returncode}"
         except Exception as exc:
@@ -208,6 +282,52 @@ class DemucsBackend:
         if probe.torchcodec_required and not probe.torchcodec_encoder_available:
             return False
         return True
+
+    def probe_cuda_quick(self, *, force: bool = False) -> bool:
+        """Comprueba CUDA para Demucs sin importar Demucs/torchaudio."""
+        if (
+            not force
+            and self._last_probe is not None
+            and time.monotonic() - self._last_probe_at < self.PROBE_CACHE_SECONDS
+        ):
+            return bool(self._last_probe.cuda_available)
+
+        code = (
+            "try:\n"
+            " import torch\n"
+            " cuda_ready = bool(torch.cuda.is_available())\n"
+            " device_count = int(torch.cuda.device_count()) if cuda_ready else 0\n"
+            " ok = cuda_ready and device_count > 0\n"
+            " name = torch.cuda.get_device_name(0) if ok else '-'\n"
+            " print('cuda=' + str(ok))\n"
+            " print('cuda_devices=' + str(device_count))\n"
+            " print('cuda_name=' + str(name))\n"
+            "except Exception as e:\n"
+            " print('cuda=False')\n"
+            " print('cuda_error=' + str(e))\n"
+        )
+        for candidate in self._candidate_pythons():
+            if Path(candidate).name.lower() in ("demucs.exe", "demucs"):
+                continue
+            try:
+                completed = subprocess.run(
+                    [candidate, "-c", code],
+                    capture_output=True,
+                    text=True,
+                    timeout=45,
+                    creationflags=get_subprocess_creationflags(),
+                    startupinfo=get_subprocess_startupinfo(),
+                )
+                output = (completed.stdout or "") + "\n" + (completed.stderr or "")
+                ok = completed.returncode == 0 and "cuda=True" in output
+                log_to_file(
+                    f"[DEMUCS] quick cuda python={candidate} ok={ok} output={output.strip()}"
+                )
+                if ok:
+                    return True
+            except Exception as exc:
+                log_to_file(f"[DEMUCS] quick cuda error python={candidate}: {exc}")
+        return False
 
     def build_command(
         self,
@@ -297,7 +417,7 @@ class DemucsBackend:
             startupinfo=get_subprocess_startupinfo(),
             env=env,
         )
-        last_progress = 5.0
+        last_progress = 3.0
         last_bump = time.perf_counter()
         try:
             assert process.stdout is not None
@@ -305,6 +425,13 @@ class DemucsBackend:
                 line = raw_line.strip()
                 if line:
                     log_to_file(f"[DEMUCS] {line}")
+                    match = re.search(r"(\d{1,3})%\|", line)
+                    if match:
+                        demucs_percent = max(0, min(100, int(match.group(1))))
+                        mapped_progress = min(94.0, 4.0 + demucs_percent * 0.90)
+                        if mapped_progress > last_progress:
+                            last_progress = mapped_progress
+                            job.set_progress(last_progress, "Separando stems con Demucs")
                 if job.should_cancel():
                     try:
                         process.terminate()
@@ -319,8 +446,8 @@ class DemucsBackend:
                         pass
                     raise RuntimeError("Separación cancelada")
                 now = time.perf_counter()
-                if now - last_bump > 1.0 and last_progress < 95:
-                    last_progress = min(95.0, last_progress + 2.5)
+                if now - last_bump > 2.5 and last_progress < 88:
+                    last_progress = min(88.0, last_progress + 1.0)
                     job.set_progress(last_progress, "Separando stems con Demucs")
                     last_bump = now
             return_code = process.wait()
@@ -337,6 +464,7 @@ class DemucsBackend:
                 pass
         if return_code != 0:
             raise RuntimeError(f"Demucs terminó con error. Código: {return_code}")
+        job.set_progress(95, "Demucs finalizado. Preparando stems")
         job.set_progress(96, "Localizando stems generados")
         stems = self._normalize_outputs(output_dir, request.mode, options)
         if not stems:
@@ -379,9 +507,7 @@ class DemucsBackend:
         return audio_path
 
     def _subprocess_env(self) -> dict[str, str]:
-        import os
-
-        env = os.environ.copy()
+        env = _build_demucs_subprocess_env()
         for root in (Path(APP_RUNTIME_PATH), Path(APP_BASE_PATH)):
             torch_home = root / "models" / "demucs"
             checkpoints = torch_home / "hub" / "checkpoints"

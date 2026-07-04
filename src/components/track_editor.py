@@ -1,3 +1,12 @@
+"""
+Editor de pista de StemForge.
+
+Permite cargar una pista, marcar IN/OUT, reproducir el recorte, navegar con
+zoom sobre la waveform y exportar el fragmento. Comparte el subsistema de audio
+con el reproductor principal, por eso coordina el foco mediante callbacks que
+recibe desde MainWindow.
+"""
+
 import os
 import time
 import uuid
@@ -30,16 +39,16 @@ PAUSE_ICON = "⏸"
 EDITOR_ICON_SIZE = (24, 24)
 EDITOR_NAV_ICON_SIZE = (20, 20)
 
+
 class TrackEditor(SectionCard):
     """
-    Editor de recorte de pista.
+    Panel visual y lógica de recorte de audio.
 
-    v25:
-    - Abrir/cargar el editor NO toca el reproductor inferior.
-    - Solo cambia el audio activo cuando pulsas Play en editor o reproductor.
-    - Control de foco de audio para evitar bugs al compartir pygame.mixer.music.
-    - Controles circulares tipo reproductor: -5, Play/Pause, +10.
-    - Barra con waveform estilo SoundCloud.
+    Reglas de diseño:
+    - abrir o cargar el editor no debe parar el reproductor inferior;
+    - solo toma foco de audio cuando el usuario pulsa Play en el editor;
+    - la carga y render de waveform se delegan en servicios para no bloquear UI;
+    - MainWindow coordina qué transporte responde a teclado y qué audio se para.
     """
 
     def __init__(
@@ -79,6 +88,7 @@ class TrackEditor(SectionCard):
         self.waveform_worker_token = None
         self.is_loading = False
         self.loading_file = None
+        self.editor_volume_var = ctk.DoubleVar(value=80)
 
         self.export_formats = list(EXPORT_FORMATS)
         self.export_format_var = ctk.StringVar(value="FLAC sin pérdida")
@@ -108,6 +118,7 @@ class TrackEditor(SectionCard):
         # pertenece al editor. Esto evita que abrir/cargar el editor pare el
         # reproductor inferior por accidente.
         self.audio_focus = EditorAudioFocus()
+        self.audio_focus.set_volume(float(self.editor_volume_var.get()) / 100.0)
         self.load_service = EditorLoadService()
         self.has_audio_focus = False
         self.editor_loop_after_id = None
@@ -363,7 +374,7 @@ class TrackEditor(SectionCard):
 
         self.zoom_hint_label = ctk.CTkLabel(
             self.zoom_row,
-            text="Ctrl+rueda: zoom cursor · Shift+rueda / botón derecho: mover",
+            text="Ctrl+rueda: zoom cursor - Shift+rueda / botón derecho: mover",
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -410,8 +421,11 @@ class TrackEditor(SectionCard):
         self.transport_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.transport_row.pack(anchor="center", pady=(0, 8))
 
+        self.transport_controls = ctk.CTkFrame(self.transport_row, fg_color="transparent")
+        self.transport_controls.pack(anchor="center")
+
         self.back_button = IconButton(
-            self.transport_row,
+            self.transport_controls,
             command=lambda: self.skip_seconds(-5),
             width=42,
             height=42,
@@ -428,7 +442,7 @@ class TrackEditor(SectionCard):
         self.back_button.grid(row=0, column=0, padx=6)
 
         self.play_button = FastTransportButton(
-            self.transport_row,
+            self.transport_controls,
             command=self.toggle_play_selection,
             width=50,
             height=50,
@@ -442,7 +456,7 @@ class TrackEditor(SectionCard):
         self.play_button.grid(row=0, column=1, padx=6)
 
         self.forward_button = IconButton(
-            self.transport_row,
+            self.transport_controls,
             command=lambda: self.skip_seconds(10),
             width=42,
             height=42,
@@ -457,6 +471,46 @@ class TrackEditor(SectionCard):
             **self._button_image_kwargs("forward_10", "10 ↷", EDITOR_NAV_ICON_SIZE, variant="cyan"),
         )
         self.forward_button.grid(row=0, column=2, padx=6)
+
+        self.editor_volume_wrap = ctk.CTkFrame(self.transport_row, fg_color="transparent")
+        self.editor_volume_wrap.pack(anchor="center", pady=(8, 0))
+
+        volume_icon = self.icons.get("volume", size=(16, 16), variant="cyan")
+        self.editor_volume_icon = ctk.CTkLabel(
+            self.editor_volume_wrap,
+            text="" if volume_icon else "Vol",
+            image=volume_icon,
+            font=FONTS["small"],
+            text_color=COLORS["accent"],
+            width=18,
+        )
+        self._editor_volume_icon_ref = volume_icon
+        self.editor_volume_icon.pack(side="left", padx=(0, 6))
+
+        self.editor_volume_slider = ctk.CTkSlider(
+            self.editor_volume_wrap,
+            from_=0,
+            to=100,
+            width=112,
+            variable=self.editor_volume_var,
+            command=self.on_editor_volume_change,
+            fg_color=COLORS["card_2"],
+            progress_color=COLORS["accent"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            state="disabled",
+        )
+        self.editor_volume_slider.pack(side="left", padx=(0, 6))
+
+        self.editor_volume_label = ctk.CTkLabel(
+            self.editor_volume_wrap,
+            text="80%",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            width=40,
+            anchor="w",
+        )
+        self.editor_volume_label.pack(side="left")
 
         # Acciones secundarias
         self.actions_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
@@ -504,7 +558,9 @@ class TrackEditor(SectionCard):
 
         self.export_button = ctk.CTkButton(
             self.actions_row,
-            text="💾 Exportar recorte",
+            text="Exportar recorte",
+            image=self._get_icon("export", size=(16, 16), variant="black"),
+            compound="left",
             command=self.export_selection,
             width=160,
             height=36,
@@ -533,7 +589,7 @@ class TrackEditor(SectionCard):
         self.choose_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
             text="Elegir destino",
-            image=self._get_icon("choose_folder", size=(16, 16)),
+            image=self._get_icon("choose_folder", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.choose_export_folder,
             width=130,
@@ -549,7 +605,7 @@ class TrackEditor(SectionCard):
         self.reset_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
             text="Volver a carpeta principal",
-            image=self._get_icon("folder_work", size=(16, 16)),
+            image=self._get_icon("folder_work", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.reset_export_folder,
             width=185,
@@ -601,6 +657,16 @@ class TrackEditor(SectionCard):
         self.update_export_folder_label()
         self.draw_editor_bar()
 
+    def on_editor_volume_change(self, value):
+        volume = max(0.0, min(100.0, float(value or 0.0)))
+        try:
+            self.audio_focus.set_volume(volume / 100.0)
+        except Exception:
+            pass
+        try:
+            self.editor_volume_label.configure(text=f"{int(volume)}%")
+        except Exception:
+            pass
 
     def selector_display_name(self, path: str) -> str:
         name = os.path.basename(path)
@@ -841,6 +907,7 @@ class TrackEditor(SectionCard):
         self.zoom_in_button.configure(state="disabled")
         self.zoom_out_button.configure(state="disabled")
         self.zoom_fit_button.configure(state="disabled")
+        self.editor_volume_slider.configure(state="disabled")
         self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
 
         token = uuid.uuid4().hex
@@ -990,6 +1057,7 @@ class TrackEditor(SectionCard):
         self.zoom_in_button.configure(state="normal")
         self.zoom_out_button.configure(state="normal")
         self.zoom_fit_button.configure(state="normal")
+        self.editor_volume_slider.configure(state="normal")
 
     def disable_controls(self):
         if self.has_audio_focus:
@@ -1005,6 +1073,7 @@ class TrackEditor(SectionCard):
         self.zoom_in_button.configure(state="disabled")
         self.zoom_out_button.configure(state="disabled")
         self.zoom_fit_button.configure(state="disabled")
+        self.editor_volume_slider.configure(state="disabled")
         self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
         self.draw_editor_bar()
 
@@ -1282,12 +1351,11 @@ class TrackEditor(SectionCard):
 
     def toggle_play_selection(self):
         """
-        v36.8.2:
-        Cambio visual optimista igual que el mixer de stems.
+        Alterna reproducción del recorte marcado.
 
-        El icono se actualiza antes de llamar a pygame/ensure_loaded, para que
-        el click se sienta instantáneo incluso si el audio tarda unas décimas en
-        cambiar de foco.
+        La UI cambia primero y la acción real de audio se agenda con `after(1)`.
+        Ese pequeño diferido deja repintar el botón antes de cargar/reanudar
+        audio, haciendo que el control se sienta inmediato.
         """
         if not self.is_loaded:
             return

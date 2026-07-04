@@ -39,6 +39,7 @@ class EditorAudioFocus:
         self.chunk_frames = int(self.rate * EDITOR_CHUNK_MS / 1000)
         self.playing = False
         self.finished = False
+        self.volume = 0.80
         self._sound_refs: list[pygame.mixer.Sound] = []
         self._lock = threading.RLock()
         self._feeder_stop = threading.Event()
@@ -63,6 +64,17 @@ class EditorAudioFocus:
         except Exception:
             pass
         self.channel = pygame.mixer.Channel(EDITOR_CHANNEL_ID)
+        self.set_volume(self.volume)
+
+    def set_volume(self, volume: float):
+        self.volume = max(0.0, min(1.0, float(volume or 0.0)))
+        try:
+            if self.channel:
+                self.channel.set_volume(self.volume)
+            else:
+                pygame.mixer.Channel(EDITOR_CHANNEL_ID).set_volume(self.volume)
+        except Exception:
+            pass
 
     def _close_wave(self):
         try:

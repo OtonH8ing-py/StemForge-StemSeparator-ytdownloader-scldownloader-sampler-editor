@@ -1,6 +1,6 @@
 # Checklist pre-commit: Stems
 
-Versión objetivo: `0.6.14.0-rc1`
+Versión objetivo: `1.0.0`
 
 ## Git
 
