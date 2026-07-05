@@ -109,7 +109,7 @@ Los builds de macOS deben generarse en macOS. Consulta `docs/DISTRIBUTION.md`.
 ### 3. Descargar instalador desde GitHub Releases
 
 
-For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.1.0)**.
+For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.0.0)**.
 
 
 ## FFmpeg
