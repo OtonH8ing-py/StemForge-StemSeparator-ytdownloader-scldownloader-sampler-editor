@@ -45,6 +45,9 @@ Version: `1.1.0`
 | --- | --- |
 | ![StemForge stem mixer](assets/screenshots/stem-mixer.png) | ![StemForge about and branding](assets/screenshots/about-branding.png) |
 
+<img width="1446" height="411" alt="image" src="https://github.com/user-attachments/assets/ab718a12-3b1e-4635-acee-2fb790a9e36c" />
+
+
 ## Keyboard shortcuts
 
 Shortcuts are ignored while typing in text fields or combo boxes.
