@@ -16,6 +16,7 @@ import tkinter as tk
 import pygame
 
 from .config import PLAYER_TEMP_FOLDER, VALID_MEDIA_EXTENSIONS
+from .i18n import t
 from .utils import ensure_dir, format_time
 from .app_logger import log_to_file, log_exception
 from .perf_logger import now_perf, perf_log
@@ -166,7 +167,7 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.library_title = ctk.CTkLabel(
             self.track_list_container,
-            text="Biblioteca de la carpeta seleccionada",
+            text=t("player.library_title"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -207,7 +208,7 @@ class IntegratedPlayer(ctk.CTkFrame):
 
         self.player_title_label = ctk.CTkLabel(
             self.label_stack,
-            text="Reproductor integrado",
+            text=t("player.title"),
             font=FONTS["section"],
             text_color=COLORS["text_strong"],
         )
@@ -360,7 +361,7 @@ class IntegratedPlayer(ctk.CTkFrame):
         playlist_icon = self._get_icon("playlist", size=(16, 16), variant="cyan")
         self.list_button = ctk.CTkButton(
             self.right_tools,
-            text="Lista ▼",
+            text=f"{t('player.playlist')} ▼",
             image=playlist_icon,
             compound="left" if playlist_icon else None,
             width=104,
@@ -431,11 +432,11 @@ class IntegratedPlayer(ctk.CTkFrame):
             return
         if self.list_open:
             self.track_list_container.pack_forget()
-            self.list_button.configure(text="Lista ▼")
+            self.list_button.configure(text=f"{t('player.playlist')} ▼")
             self.list_open = False
         else:
             self.track_list_container.pack(fill="x", padx=18, pady=(14, 0), before=self.bar)
-            self.list_button.configure(text="Lista ▲")
+            self.list_button.configure(text=f"{t('player.playlist')} ▲")
             self.list_open = True
 
     def on_volume_change(self, value):

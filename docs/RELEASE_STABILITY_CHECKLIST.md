@@ -1,14 +1,16 @@
-# Checklist de estabilidad StemForge
+# StemForge Release Stability Checklist
 
-Versión: `1.0.0`
+Version: `1.1.0`
 
-## Antes de hacer commit
+Use this checklist before publishing a public build.
+
+## Repository review
 
 ```bash
 git status
 ```
 
-No deben aparecer:
+Do not commit:
 
 - `.venv/`
 - `.venv_demucs/`
@@ -16,8 +18,8 @@ No deben aparecer:
 - `build/`
 - `dist/`
 - `installer_output/`
-- `*.zip`
-- `*.exe`
+- generated `*.zip`
+- generated `*.exe`
 - `bin/ffmpeg.exe`
 - `bin/ffprobe.exe`
 - `Stems/`
@@ -25,40 +27,49 @@ No deben aparecer:
 - `temp/`
 - `__pycache__/`
 - `*.pyc`
-- modelos `.onnx`, `.pth`, `.ckpt`, `.safetensors`
-- logs locales
+- `.onnx`, `.pth`, `.ckpt`, or `.safetensors` models
+- local logs
 
-## Prueba manual mínima
+## Automated checks
 
-1. Abrir la app desde `.venv`.
-2. Confirmar que arranca sin errores.
-3. Descargar una canción permitida.
-4. Reproductor: play/pause/seek/siguiente/anterior.
-5. Análisis: BPM/tonalidad/Camelot sin congelar UI.
-6. Editor: cargar pista, zoom `+/-/Fit`, Ctrl+rueda, Shift+rueda, pan, follow.
-7. Editor: exportar recorte.
-8. Stems: comprobar Demucs.
-9. Stems: comprobar MDXNet.
-10. Separar en modo `Demucs Voz + Instrumental`.
-11. Separar en modo `Demucs htdemucs (4 stems)`.
-12. Separar en modo `MDXNet Voz + Instrumental`.
-13. Cancelar una separación en progreso.
-14. Cargar stems existentes en `Demucs/` y `MDXNet/`.
-15. Mixer: play/pause/stop/seek, mute/solo/volumen.
-16. Mixer: presets Full mix, Instrumental, Acapella, Drums + Bass.
-17. Exportar mezcla WAV/MP3.
-18. Compilar portable.
-19. Ejecutar portable desde carpeta limpia.
-20. Revisar que no haya rutas locales hardcodeadas.
+```powershell
+.\.venv\Scripts\python.exe -m compileall -q app.py src
+.\.venv\Scripts\python.exe -m ruff check app.py src --select F,E9
+```
 
-## Estado de release
+## Minimum manual test
 
-- No añadir herramientas nuevas antes de la primera release pública.
-- Solo bugs, limpieza, UX, README, empaquetado, nombre/logo/iconos.
-- Publicar instaladores y portables en GitHub Releases.
+1. Open the app from `.venv`.
+2. Confirm that it starts without errors.
+3. Test Spanish and English from the language selector.
+4. Download permitted content.
+5. Test the player: play, pause, seek, next, and previous.
+6. Run music analysis and confirm BPM, key, and Camelot.
+7. Open the track editor.
+8. Test zoom, fit, cursor-centered zoom, pan, follow playback, and volume.
+9. Export an audio cut.
+10. Check Demucs availability.
+11. Check MDXNet availability.
+12. Separate with `Demucs htdemucs (4 stems)`.
+13. Separate in vocal/instrumental mode.
+14. Separate with MDXNet vocal/instrumental mode.
+15. Cancel a running separation.
+16. Load existing stems from `Demucs/` and `MDXNet/`.
+17. Test mixer play, pause, stop, seek, mute, solo, and volume.
+18. Test mixer presets.
+19. Export a mix.
+20. Create the portable folder.
+21. Run the portable app from a clean folder.
+22. Create the installer.
+23. Install on a clean Windows machine.
+24. Confirm that no local absolute paths are required.
 
-## Autor / contacto
+## Release rule
 
-- Desarrollador: `OtonH8ing-py`
-- Contacto: `adrianoton99@outlook.es`
+Before publishing, accept only bug fixes, packaging fixes, documentation updates, and small UX polish. Avoid new features during release freeze.
+
+## Author / contact
+
+- Developer: `OtonH8ing-py`
+- Contact: `adrianoton99@outlook.es`
 - Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

@@ -3,7 +3,8 @@ from pathlib import Path
 import customtkinter as ctk
 from PIL import Image
 
-from ..config import APP_BASE_PATH, APP_NAME, APP_TAGLINE, APP_AUTHOR, APP_CONTACT
+from ..config import APP_BASE_PATH, APP_TAGLINE, APP_AUTHOR, APP_CONTACT
+from ..i18n import t
 from ..theme import COLORS, FONTS
 from .icon_loader import IconStore
 
@@ -17,7 +18,7 @@ class WelcomeDialog(ctk.CTkToplevel):
         self.dont_show_var = ctk.BooleanVar(value=False)
         self.logo_image = None
 
-        self.title(f"Bienvenido a {APP_NAME}")
+        self.title(t("welcome.title"))
         self.geometry("780x500")
         self.minsize(740, 480)
         self.configure(fg_color=COLORS["bg"])
@@ -57,7 +58,7 @@ class WelcomeDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             header,
-            text="Tu centro local para descargar, preparar y trabajar audio.",
+            text=t("welcome.subtitle"),
             font=FONTS["body"],
             text_color=COLORS["text_strong"],
         ).pack(pady=(0, 3))
@@ -77,10 +78,10 @@ class WelcomeDialog(ctk.CTkToplevel):
         content.grid_rowconfigure(1, weight=1)
 
         items = [
-            ("download", "Descarga y convierte", "Pega un enlace, elige formato y guarda el audio en tu workspace."),
-            ("music", "Reproduce y organiza", "Escucha y navega tus canciones desde el reproductor integrado."),
-            ("scissors", "Edita recortes", "Marca IN/OUT, ajusta volumen y exporta fragmentos limpios."),
-            ("waveform", "Separa stems", "Procesa con Demucs o MDXNet y mezcla voces, bateria, bajo e instrumental."),
+            ("download", t("welcome.feature_download_title"), t("welcome.feature_download_text")),
+            ("music", t("welcome.feature_player_title"), t("welcome.feature_player_text")),
+            ("scissors", t("welcome.feature_editor_title"), t("welcome.feature_editor_text")),
+            ("waveform", t("welcome.feature_stems_title"), t("welcome.feature_stems_text")),
         ]
         for index, (icon, title, text) in enumerate(items):
             self._feature_tile(content, icon, title, text, row=index // 2, column=index % 2)
@@ -92,7 +93,7 @@ class WelcomeDialog(ctk.CTkToplevel):
 
         ctk.CTkCheckBox(
             footer,
-            text="No volver a mostrar al iniciar",
+            text=t("welcome.dont_show_startup"),
             variable=self.dont_show_var,
             fg_color=COLORS["accent"],
             hover_color=COLORS["accent_hover"],
@@ -103,7 +104,7 @@ class WelcomeDialog(ctk.CTkToplevel):
 
         ctk.CTkButton(
             footer,
-            text="Empezar",
+            text=t("welcome.close"),
             image=self.icons.get("success", size=(16, 16), variant="black"),
             compound="left",
             command=self._close,
@@ -118,7 +119,7 @@ class WelcomeDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             footer,
-            text=f"Desarrollado por {APP_AUTHOR} | {APP_CONTACT}",
+            text=t("welcome.developed_by", author=APP_AUTHOR, contact=APP_CONTACT),
             font=FONTS["small"],
             text_color=COLORS["muted_2"],
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))

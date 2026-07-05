@@ -1,22 +1,22 @@
-# Autoria
+# Authorship
 
-Aplicacion: StemForge
+Application: StemForge
 
-Descripcion:
-Sampler - Downloader - Stem & Audio Editor
+Description:
+Sampler - Downloader - Stem Separator - Audio Editor
 
-Desarrollador principal:
+Lead developer:
 OtonH8ing-py
 
-Contacto:
+Contact:
 adrianoton99@outlook.es
 
-Autoria:
-Esta aplicacion ha sido disenada y desarrollada por OtonH8ing-py.
+Authorship:
+This application was designed and developed by OtonH8ing-py.
 
-Licencia:
-Este proyecto se publica como software gratuito y de codigo abierto bajo licencia MIT.
-Puedes usarlo, copiarlo, modificarlo, publicarlo y redistribuirlo respetando los terminos de la licencia incluida en `LICENSE`.
+License:
+This project is released as free and open-source software under the MIT License.
+You may use, copy, modify, publish, and redistribute it according to the terms of the included `LICENSE`.
 
-Aviso:
-El software se entrega "tal cual", sin garantia. El usuario es responsable del uso que haga de la herramienta y de respetar los derechos de autor, licencias y condiciones de las plataformas de origen.
+Notice:
+The software is provided "as is", without warranty. The user is responsible for how the tool is used and for respecting copyright, licenses, and source platform terms.

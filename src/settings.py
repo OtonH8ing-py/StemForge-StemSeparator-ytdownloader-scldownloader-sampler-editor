@@ -4,6 +4,9 @@ from pathlib import Path
 
 from .config import APP_NAME, DEFAULT_OUTPUT_FOLDER
 
+DEFAULT_LANGUAGE = "es"
+SUPPORTED_LANGUAGES = {"es", "en"}
+
 
 def get_settings_dir() -> str:
     appdata = os.getenv("APPDATA")
@@ -86,3 +89,24 @@ def set_show_welcome(show: bool) -> None:
     settings = load_settings()
     settings["show_welcome_on_startup"] = bool(show)
     save_settings(settings)
+
+
+def get_language() -> str:
+    settings = load_settings()
+    language = settings.get("language", DEFAULT_LANGUAGE)
+    if isinstance(language, str) and language in SUPPORTED_LANGUAGES:
+        return language
+    return DEFAULT_LANGUAGE
+
+
+def has_saved_language() -> bool:
+    settings = load_settings()
+    return settings.get("language") in SUPPORTED_LANGUAGES
+
+
+def set_language(language: str) -> str:
+    normalized = language if language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+    settings = load_settings()
+    settings["language"] = normalized
+    save_settings(settings)
+    return normalized

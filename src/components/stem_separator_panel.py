@@ -15,6 +15,7 @@ import threading
 import customtkinter as ctk
 
 from ..settings import is_writable_folder
+from ..i18n import t
 from ..theme import COLORS, FONTS
 from ..utils import open_folder
 from ..task_manager import TaskStatus
@@ -91,7 +92,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
         # ---------------- Source section ----------------
         source_title = ctk.CTkLabel(
             body,
-            text="Cancion a separar",
+            text=t("stems.song_to_separate"),
             font=("Arial", 15, "bold"),
             text_color=COLORS["text"],
         )
@@ -99,7 +100,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.file_label = ctk.CTkLabel(
             body,
-            text="Seleccionada: -",
+            text=t("stems.selected_empty"),
             font=FONTS["body"],
             text_color=COLORS["text"],
             anchor="w",
@@ -129,7 +130,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.use_current_button = ctk.CTkButton(
             row_source,
-            text="Usar cancion actual",
+            text=t("stems.use_current"),
             image=self.icons.get("use_current", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.use_current_track,
@@ -145,7 +146,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         source_note = ctk.CTkLabel(
             body,
-            text="La cancion elegida queda fijada. Si cambias de pista en el reproductor, el separador no cambia hasta que pulses 'Usar cancion actual' o elijas otra de la lista.",
+            text=t("stems.fixed_note"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             anchor="w",
@@ -156,7 +157,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
         # ---------------- Output section ----------------
         out_title = ctk.CTkLabel(
             body,
-            text="Carpeta de salida",
+            text=t("stems.output_folder"),
             font=("Arial", 15, "bold"),
             text_color=COLORS["text"],
         )
@@ -167,7 +168,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.output_label = ctk.CTkLabel(
             row_out,
-            text="Salida: -",
+            text=t("stems.output_pattern", root="-"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             anchor="w",
@@ -176,7 +177,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.choose_output_button = ctk.CTkButton(
             row_out,
-            text="Elegir carpeta",
+            text=t("common.choose_folder"),
             image=self.icons.get("choose_folder", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.choose_output_folder,
@@ -192,7 +193,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.default_output_button = ctk.CTkButton(
             row_out,
-            text="Usar workspace",
+            text=t("common.use_workspace"),
             image=self.icons.get("folder_work", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.use_default_output_folder,
@@ -209,7 +210,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
         # ---------------- Model section ----------------
         model_title = ctk.CTkLabel(
             body,
-            text="Modelo / modo",
+            text=t("stems.model_mode"),
             font=("Arial", 15, "bold"),
             text_color=COLORS["text"],
         )
@@ -241,7 +242,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.run_button = ctk.CTkButton(
             row_model,
-            text="Separar stems",
+            text=t("stems.separate"),
             command=self.start_stem_job,
             width=160,
             height=36,
@@ -255,7 +256,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.cancel_button = ctk.CTkButton(
             row_model,
-            text="Cancelar",
+            text=t("common.cancel"),
             command=self.cancel_current_job,
             width=110,
             height=36,
@@ -270,7 +271,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.open_button = ctk.CTkButton(
             row_model,
-            text="Abrir salida",
+            text=t("stems.open_output"),
             image=self.icons.get("open_folder", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.open_output,
@@ -291,7 +292,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.existing_stems_label = ctk.CTkLabel(
             row_existing,
-            text="Stems existentes: sin cancion seleccionada",
+            text=t("stems.existing_none"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             anchor="w",
@@ -300,7 +301,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.load_existing_button = ctk.CTkButton(
             row_existing,
-            text="Elegir carpeta de stems",
+            text=t("stems.choose_existing"),
             image=self.icons.get("choose_folder", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.load_existing_stems,
@@ -321,7 +322,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.status_label = ctk.CTkLabel(
             body,
-            text="Estado: listo",
+            text=t("common.ready"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             anchor="w",
@@ -343,7 +344,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.demucs_status_label = ctk.CTkLabel(
             row_demucs,
-            text="Demucs: sin comprobar",
+            text=t("stems.demucs_unchecked"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             anchor="w",
@@ -352,7 +353,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         self.demucs_check_button = ctk.CTkButton(
             row_demucs,
-            text="Comprobar modelo",
+            text=t("stems.check_model"),
             image=self.icons.get("refresh", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.check_demucs_status,
@@ -559,22 +560,22 @@ class StemSeparatorPanel(ctk.CTkFrame):
         if hasattr(self, "mdx_gpu_check"):
             if self.mdx_gpu_available is None:
                 self.mdx_gpu_var.set(False)
-                self.mdx_gpu_check.configure(state="disabled", text="GPU conversion (comprobando...)")
+                self.mdx_gpu_check.configure(state="disabled", text=t("stems.gpu_checking"))
             elif self.mdx_gpu_available:
-                self.mdx_gpu_check.configure(state="normal", text="GPU conversion")
+                self.mdx_gpu_check.configure(state="normal", text=t("stems.gpu_conversion"))
             else:
                 self.mdx_gpu_var.set(False)
-                self.mdx_gpu_check.configure(state="disabled", text="GPU conversion (no disponible)")
+                self.mdx_gpu_check.configure(state="disabled", text=t("stems.gpu_unavailable"))
 
         if hasattr(self, "demucs_gpu_check"):
             if self.demucs_gpu_available is None:
                 self.demucs_gpu_var.set(False)
-                self.demucs_gpu_check.configure(state="disabled", text="GPU conversion (comprobando...)")
+                self.demucs_gpu_check.configure(state="disabled", text=t("stems.gpu_checking"))
             elif self.demucs_gpu_available:
-                self.demucs_gpu_check.configure(state="normal", text="GPU conversion")
+                self.demucs_gpu_check.configure(state="normal", text=t("stems.gpu_conversion"))
             else:
                 self.demucs_gpu_var.set(False)
-                self.demucs_gpu_check.configure(state="disabled", text="GPU conversion (no disponible)")
+                self.demucs_gpu_check.configure(state="disabled", text=t("stems.gpu_unavailable"))
 
     def _probe_gpu_status_async(self):
         if self.gpu_status_running:
@@ -700,8 +701,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
     def set_selected_audio(self, path: str, source: str = "manual"):
         self.selected_audio_path = str(path)
-        self.file_label.configure(text=f"Seleccionada: {Path(path).name}")
-        self.status_label.configure(text=f"Estado: cancion fijada desde {source}")
+        self.file_label.configure(text=t("stems.selected", name=Path(path).name))
+        self.status_label.configure(text=t("stems.status_fixed", source=source))
         self.log_callback(f"[STEMS] Cancion fijada ({source}): {Path(path).name}")
 
         self.update_existing_stems_status()
@@ -716,7 +717,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
     def choose_output_folder(self):
         folder = filedialog.askdirectory(
-            title="Elegir carpeta donde guardar stems",
+            title=t("stems.choose_output_title"),
             initialdir=self.output_root or self.get_output_folder(),
         )
         if not folder:
@@ -735,7 +736,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
     def update_output_label(self):
         root = self.output_root or self.get_output_folder()
-        self.output_label.configure(text=f"Salida: {root} / Stems / <cancion>")
+        self.output_label.configure(text=t("stems.output_pattern", root=root))
 
     def update_model_info(self):
         model = self.model_map.get(self.model_var.get())
@@ -751,7 +752,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             installed = "instalado" if model.installed else "pendiente"
         extra = ""
         if model.backend == "mdx":
-            extra = "\n" + (self.mdx_status_cache or "MDXNet: comprobando en segundo plano...")
+            extra = "\n" + (self.mdx_status_cache or t("stems.checking_background", label="MDXNet"))
             if self.mdx_status_cache is None:
                 self._start_mdx_status_probe()
         self.model_info_label.configure(
@@ -854,7 +855,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         if not self.selected_audio_path:
             self.existing_stems_label.configure(
-                text="Stems existentes: elige una carpeta manualmente",
+                text=t("stems.existing_choose_manual"),
                 text_color=COLORS["muted"],
             )
             self.load_existing_button.configure(state="normal")
@@ -862,29 +863,29 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
         if stems:
             self.existing_stems_label.configure(
-                text=f"Stems existentes encontrados: {', '.join(stems)}",
+                text=t("stems.existing_found", stems=", ".join(stems)),
                 text_color=COLORS["accent"],
             )
             self.load_existing_button.configure(state="normal")
             if not self.current_job_id:
-                self.run_button.configure(text="Separar de nuevo")
+                self.run_button.configure(text=t("stems.separate_again"))
             return
 
         folder_name = Path(output_dir).name if output_dir else Path(self.selected_audio_path).stem
         self.existing_stems_label.configure(
-            text=f"Stems existentes: no encontrados ({folder_name})",
+            text=t("stems.existing_not_found", folder=folder_name),
             text_color=COLORS["muted"],
         )
         self.load_existing_button.configure(state="normal")
         if not self.current_job_id:
-            self.run_button.configure(text="Separar stems")
+            self.run_button.configure(text=t("stems.separate"))
 
     def load_existing_stems(self):
         initial_path = Path(self.existing_stems_dir or Path(self.output_root or self.get_output_folder()) / "Stems")
         if not initial_path.exists():
             initial_path = initial_path.parent if initial_path.parent.exists() else Path(self.output_root or self.get_output_folder())
         folder = filedialog.askdirectory(
-            title="Elegir carpeta que contiene los stems WAV",
+            title=t("stems.choose_existing_title"),
             initialdir=str(initial_path),
         )
         if not folder:
@@ -893,18 +894,18 @@ class StemSeparatorPanel(ctk.CTkFrame):
         output_dir, stems = self.find_stems_in_folder(folder)
         if not output_dir or not stems:
             self.update_existing_stems_status()
-            self.status_label.configure(text="Estado: la carpeta elegida no contiene stems WAV validos.")
+            self.status_label.configure(text=t("stems.status_invalid_folder"))
             self.log_callback(f"[STEMS] Carpeta sin stems validos: {folder}")
             return
 
         self.current_output_dir = output_dir
         self.progress.set(1)
-        self.status_label.configure(text=f"Estado: stems existentes cargados - salida: {Path(output_dir).name}")
+        self.status_label.configure(text=t("stems.status_existing_loaded", folder=Path(output_dir).name))
         self.log_callback(f"[STEMS] Cargando stems existentes: {output_dir}")
         try:
             self.results_panel.show_results(stems, output_dir)
         except Exception as e:
-            self.status_label.configure(text=f"Estado: error cargando stems - {e}")
+            self.status_label.configure(text=t("stems.status_existing_error", error=e))
             self.log_callback(f"[STEMS] No se pudieron cargar stems existentes: {e}")
 
     def _model_requires_demucs_check(self) -> bool:
@@ -921,8 +922,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
         model = self.model_map.get(self.model_var.get())
         backend = getattr(model, "backend", "demucs") if model else "demucs"
         label = "MDX" if backend == "mdx" else "Demucs"
-        self.demucs_status_label.configure(text=f"{label}: comprobando...")
-        self.demucs_check_button.configure(state="disabled", text="Comprobando...")
+        self.demucs_status_label.configure(text=t("stems.checking_background", label=label))
+        self.demucs_check_button.configure(state="disabled", text=t("stems.checking"))
         threading.Thread(target=self._check_backend_status_worker, args=(backend,), daemon=True).start()
 
     def _check_backend_status_worker(self, backend: str):
@@ -938,7 +939,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
     def _finish_backend_status_check(self, status: str):
         self.demucs_check_running = False
         self.demucs_status_label.configure(text=status)
-        self.demucs_check_button.configure(state="normal", text="Comprobar modelo")
+        self.demucs_check_button.configure(state="normal", text=t("stems.check_model"))
         self._probe_gpu_status_async()
         if status.lower().startswith("mdx"):
             self.mdx_status_cache = status
@@ -957,8 +958,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
 
     def _set_processing_state(self, processing: bool):
         if processing:
-            self.run_button.configure(state="disabled", text="Procesando...")
-            self.cancel_button.configure(state="normal", text="Cancelar")
+            self.run_button.configure(state="disabled", text=t("stems.processing"))
+            self.cancel_button.configure(state="normal", text=t("common.cancel"))
             self.model_menu.configure(state="disabled")
             self.track_menu.configure(state="disabled")
             self.use_current_button.configure(state="disabled")
@@ -968,8 +969,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.load_existing_button.configure(state="disabled")
             self._set_advanced_options_state("disabled")
         else:
-            self.run_button.configure(state="normal", text="Separar stems")
-            self.cancel_button.configure(state="disabled", text="Cancelar")
+            self.run_button.configure(state="normal", text=t("stems.separate"))
+            self.cancel_button.configure(state="disabled", text=t("common.cancel"))
             self.model_menu.configure(state="normal")
             self.track_menu.configure(state="normal")
             self.use_current_button.configure(state="normal")
@@ -1055,18 +1056,18 @@ class StemSeparatorPanel(ctk.CTkFrame):
     def start_stem_job(self):
         audio_path = self.selected_audio_path
         if not audio_path:
-            self.status_label.configure(text="Estado: elige una cancion para separar.")
+            self.status_label.configure(text=t("stems.status_choose_song"))
             self.log_callback("[STEMS] No hay cancion fijada para separar.")
             return
 
         if not Path(audio_path).exists():
-            self.status_label.configure(text="Estado: el archivo elegido ya no existe.")
+            self.status_label.configure(text=t("stems.status_missing_file"))
             self.log_callback(f"[STEMS] Archivo no encontrado: {audio_path}")
             return
 
         model = self.model_map.get(self.model_var.get())
         if not model:
-            self.status_label.configure(text="Estado: modelo no disponible.")
+            self.status_label.configure(text=t("stems.status_model_unavailable"))
             return
 
         try:
@@ -1082,12 +1083,12 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.current_output_dir = None
             self._set_processing_state(True)
             self.progress.set(0)
-            self.status_label.configure(text=f"Estado: tarea creada - {Path(audio_path).name}")
+            self.status_label.configure(text=t("stems.status_task_created", name=Path(audio_path).name))
             self.log_callback(f"[STEMS] Tarea creada: {Path(audio_path).name} - {model.name}")
             self.after(200, self.poll_job)
         except Exception as e:
             self._set_processing_state(False)
-            self.status_label.configure(text=f"Estado: error - {e}")
+            self.status_label.configure(text=t("stems.status_error", error=e))
             self.log_callback(f"[STEMS] Error: {e}")
 
     def cancel_current_job(self):
@@ -1102,12 +1103,12 @@ class StemSeparatorPanel(ctk.CTkFrame):
             self.log_callback(f"[STEMS] No se pudo cancelar: {e}")
 
         if ok:
-            self.cancel_button.configure(state="disabled", text="Cancelando...")
+            self.cancel_button.configure(state="disabled", text=t("stems.canceling"))
             progress = getattr(job, "progress", 0.0) if job else 0.0
-            self.status_label.configure(text=f"Estado: cancelando - {progress:.0f}%")
+            self.status_label.configure(text=t("stems.status_canceling", progress=f"{progress:.0f}"))
             self.log_callback("[STEMS] Cancelacion solicitada.")
         else:
-            self.cancel_button.configure(state="normal", text="Cancelar")
+            self.cancel_button.configure(state="normal", text=t("common.cancel"))
             self.log_callback("[STEMS] No se pudo solicitar la cancelacion.")
 
     def poll_job(self):
@@ -1128,7 +1129,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             finished_status = job.status
 
             if finished_status == TaskStatus.CANCELLED:
-                self.status_label.configure(text="Estado: cancelado por el usuario.")
+                self.status_label.configure(text=t("stems.status_canceled"))
                 self.progress.set(max(0, min(1, job.progress / 100.0)))
                 self.log_callback(f"[STEMS] Tarea cancelada: {job.name}")
                 self.current_job_id = None
@@ -1138,7 +1139,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
                 result = job.result.value
                 self.current_output_dir = result.output_dir
                 self.status_label.configure(
-                    text=f"Estado: stems finalizados - salida: {Path(result.output_dir).name}"
+                    text=t("stems.status_completed", folder=Path(result.output_dir).name)
                 )
                 try:
                     self.results_panel.show_results(result.stems, result.output_dir)
@@ -1164,4 +1165,3 @@ class StemSeparatorPanel(ctk.CTkFrame):
             return
         root = self.output_root or self.get_output_folder()
         open_folder(str(Path(root) / "Stems"))
-

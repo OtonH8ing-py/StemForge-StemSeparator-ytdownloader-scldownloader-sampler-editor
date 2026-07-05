@@ -1,75 +1,87 @@
-# Checklist pre-commit: Stems
+# Pre-commit Checklist: Stems
 
-Versión objetivo: `1.0.0`
+Target version: `1.1.0`
 
 ## Git
 
-Antes de commitear:
+Before committing:
 
 ```bash
 git status
 ```
 
-No subir:
+Do not commit:
 
 - `.venv_demucs/`
 - `.venv_mdx/`
 - `Stems/`
 - `separated/`
 - `temp/`
-- modelos `.onnx`, `.pth`, `.ckpt`, `.safetensors`
-- binarios `ffmpeg.exe` / `ffprobe.exe`
-- `__pycache__/` o `*.pyc`
+- `.onnx`, `.pth`, `.ckpt`, or `.safetensors` models
+- `ffmpeg.exe` / `ffprobe.exe`
+- `__pycache__/` or `*.pyc`
 
 ## Demucs
 
-Comprobar:
+Check:
 
 ```powershell
 .\.venv_demucs\Scripts\python.exe -m demucs --help
 ```
 
-La app debe detectar:
+The app should detect:
 
-- Demucs real.
-- Modo 4 stems.
-- Modo vocal/instrumental.
+- Real Demucs backend.
+- 4-stem mode.
+- Vocal/instrumental mode.
+- CPU/GPU availability according to the machine.
 
 ## MDXNet
 
-Comprobar:
+Check:
 
 ```powershell
 .\.venv_mdx\Scripts\python.exe -c "from audio_separator.separator import Separator; import onnxruntime; print('MDX OK')"
 ```
 
-La app debe detectar:
+The app should detect:
 
 - `.venv_mdx`.
 - `audio-separator`.
-- `onnxruntime` o `onnxruntime-gpu`.
-- al menos un modelo en `models/mdx/`.
+- `onnxruntime` or `onnxruntime-gpu`.
+- At least one model in `models/mdx/`.
+- CPU/GPU availability according to the machine.
 
-## Salidas esperadas
+## Expected outputs
 
 Demucs:
 
 ```text
-Stems/<canción>/Demucs/vocals.wav
-Stems/<canción>/Demucs/drums.wav
-Stems/<canción>/Demucs/bass.wav
-Stems/<canción>/Demucs/other.wav
+Stems/<song>/Demucs/vocals.wav
+Stems/<song>/Demucs/drums.wav
+Stems/<song>/Demucs/bass.wav
+Stems/<song>/Demucs/other.wav
 ```
 
 MDXNet:
 
 ```text
-Stems/<canción>/MDXNet/vocals.wav
-Stems/<canción>/MDXNet/instrumental.wav
+Stems/<song>/MDXNet/vocals.wav
+Stems/<song>/MDXNet/instrumental.wav
 ```
 
-## Autor / contacto
+## Quick manual test
 
-- Desarrollador: `OtonH8ing-py`
-- Contacto: `adrianoton99@outlook.es`
+1. Select a song in the integrated player.
+2. Open Stem Separator.
+3. Run Demucs 4-stem separation.
+4. Load the resulting stems in the mixer.
+5. Send one stem to the editor.
+6. Export a short cut.
+7. Run MDXNet vocal/instrumental separation if a compatible model is available.
+
+## Author / contact
+
+- Developer: `OtonH8ing-py`
+- Contact: `adrianoton99@outlook.es`
 - Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

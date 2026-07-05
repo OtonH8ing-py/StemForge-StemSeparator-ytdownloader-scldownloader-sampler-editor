@@ -1,12 +1,12 @@
 # FFmpeg / FFprobe
 
-Para desarrollo, coloca aquí:
+For development, place the binaries here:
 
 ```text
 bin/ffmpeg.exe
 bin/ffprobe.exe
 ```
 
-StemForge usa estos binarios tanto para la app principal como para Demucs y MDXNet.
+StemForge uses these binaries for the main app, Demucs preparation, and MDXNet preparation.
 
-Los binarios no se suben al repositorio fuente. En instaladores/portables finales pueden incluirse si respetas la licencia del build de FFmpeg que uses.
+The binaries are not committed to the source repository. Final installers or portable builds may include them if the license of the FFmpeg build allows redistribution.

@@ -1,6 +1,7 @@
 ﻿import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
+from ..i18n import t
 from .icon_loader import IconStore
 
 
@@ -74,7 +75,7 @@ class SectionCard(ctk.CTkFrame):
 
         self.toggle_button = ctk.CTkButton(
             self.header,
-            text="Ocultar ▲" if start_expanded else "Mostrar ▼",
+            text=t("common.hide") if start_expanded else t("common.show"),
             width=116,
             height=34,
             command=self.toggle,
@@ -94,16 +95,15 @@ class SectionCard(ctk.CTkFrame):
     def toggle(self):
         if self.is_expanded:
             self.body.pack_forget()
-            self.toggle_button.configure(text="Mostrar ▼")
+            self.toggle_button.configure(text=t("common.show"))
             self.is_expanded = False
 
             if self.on_collapse:
                 self.on_collapse()
         else:
             self.body.pack(fill="x", padx=18, pady=(0, 18))
-            self.toggle_button.configure(text="Ocultar ▲")
+            self.toggle_button.configure(text=t("common.hide"))
             self.is_expanded = True
 
             if self.on_expand:
                 self.on_expand()
-

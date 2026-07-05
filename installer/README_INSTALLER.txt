@@ -1,35 +1,33 @@
-Instalador Windows de StemForge
-===============================
+StemForge Windows Installer
+===========================
 
-Version: 1.0.0
+Version: 1.1.0
 
-Objetivo
---------
+Goal
+----
 
-Generar un instalador completo para Windows con:
+Build a complete Windows installer containing:
 
 - StemForge.exe
 - FFmpeg/FFprobe
-- assets e iconos
-- modelos MDX incluidos en models/mdx
-- .venv_demucs con Demucs + PyTorch CUDA
-- .venv_mdx con audio-separator + onnxruntime-gpu
-- runtime Python 3.11 portable
-- checkpoints de Demucs cacheados
+- assets and icons
+- MDX models included in models/mdx
+- .venv_demucs with Demucs + PyTorch CUDA
+- .venv_mdx with audio-separator + onnxruntime-gpu
+- portable Python 3.11 runtime
+- cached Demucs checkpoints
 
-El usuario final no debe instalar Python, FFmpeg, PyTorch, Demucs ni MDXNet.
+The end user should not need to install Python, FFmpeg, PyTorch, Demucs, or MDXNet manually.
 
-Nota importante sobre GPU
--------------------------
+Important GPU note
+------------------
 
-El instalador incluye PyTorch CUDA/ONNX Runtime GPU, pero no instala drivers
-NVIDIA. En otro PC, la GPU funcionara si ese equipo tiene una GPU NVIDIA
-compatible y drivers NVIDIA recientes. Si no, la app podra usar CPU.
+The installer can include PyTorch CUDA and ONNX Runtime GPU, but it does not install NVIDIA drivers. On another PC, GPU acceleration will work only if that machine has a compatible NVIDIA GPU and recent NVIDIA drivers. Otherwise StemForge can still run on CPU.
 
-Antes de compilar
------------------
+Before compiling
+----------------
 
-Comprueba que existen:
+Check that these files/folders exist:
 
   bin/ffmpeg.exe
   bin/ffprobe.exe
@@ -38,80 +36,78 @@ Comprueba que existen:
   .venv_demucs/Scripts/python.exe
   .venv_mdx/Scripts/python.exe
 
-Tambien debe existir al menos un checkpoint de Demucs en:
+At least one Demucs checkpoint should also exist in:
 
   %USERPROFILE%\.cache\torch\hub\checkpoints
 
-Si no existe, ejecuta una separacion Demucs una vez en tu entorno antes de
-crear el instalador.
+If no checkpoint exists, run one Demucs separation in your development environment before creating the installer.
 
-Build completo
---------------
+Full release build
+------------------
 
-Desde la raiz del proyecto:
+From the project root:
 
   powershell -ExecutionPolicy Bypass -File .\scripts\prepare_full_windows_release.ps1
 
-Ese script:
+That script:
 
-1. valida FFmpeg;
-2. prepara/valida .venv;
-3. prepara/valida .venv_demucs;
-4. prepara/valida .venv_mdx;
-5. comprueba PyTorch CUDA y onnxruntime CUDAExecutionProvider;
-6. comprueba modelos MDX;
-7. compila el portable con PyInstaller;
-8. copia venvs pesados, runtime Python y checkpoints.
+1. validates FFmpeg;
+2. prepares/validates .venv;
+3. prepares/validates .venv_demucs;
+4. prepares/validates .venv_mdx;
+5. checks PyTorch CUDA and ONNX Runtime CUDAExecutionProvider;
+6. checks MDX models;
+7. builds the portable app with PyInstaller;
+8. copies the heavy venvs, portable Python runtime, and checkpoints.
 
-Salida esperada:
+Expected output:
 
   dist\StemForge_Portable
 
-Compilar instalador
--------------------
+Compile the installer
+---------------------
 
-Instala Inno Setup 6 y abre:
+Install Inno Setup 6 and open:
 
   installer\StemForge.iss
 
-Pulsa Compile.
+Press Compile.
 
-Salida:
+Output:
 
-  installer_output\StemForge_Setup_v1.0.0.exe
+  installer_output\StemForge_Setup_v1.1.0.exe
 
-Instalacion
------------
+Installation path
+-----------------
 
-El instalador instala por usuario en:
+The installer installs per user in:
 
   %LOCALAPPDATA%\Programs\StemForge
 
-No usa Program Files para evitar problemas de permisos con los entornos
-Python portables.
+It does not use Program Files to avoid permission issues with portable Python environments.
 
-Durante la instalacion, Inno reescribe:
+During installation, Inno rewrites:
 
   .venv_demucs\pyvenv.cfg
   .venv_mdx\pyvenv.cfg
 
-para que apunten al Python 3.11 portable instalado.
+so they point to the installed portable Python 3.11 runtime.
 
-Prueba obligatoria antes de publicar
-------------------------------------
+Required pre-release test
+-------------------------
 
-Instala StemForge_Setup_v1.0.0.exe en un Windows limpio y comprueba:
+Install StemForge_Setup_v1.1.0.exe on a clean Windows machine and verify:
 
-1. abrir app;
-2. descargar una cancion;
-3. reproducirla;
-4. abrir editor;
-5. separar con Demucs CPU;
-6. separar con Demucs GPU;
-7. separar con MDX CPU;
-8. separar con MDX GPU;
-9. cargar stems existentes;
-10. mandar un stem al editor;
-11. exportar mezcla.
+1. open the app;
+2. download a song;
+3. play it;
+4. open the editor;
+5. separate with Demucs CPU;
+6. separate with Demucs GPU;
+7. separate with MDX CPU;
+8. separate with MDX GPU;
+9. load existing stems;
+10. send one stem to the editor;
+11. export a mix.
 
-Si falla PyTorch, CUDA, FFmpeg o modelos, no publiques el instalador.
+If PyTorch, CUDA, FFmpeg, or models fail, do not publish the installer.

@@ -1,10 +1,13 @@
-Assets del proyecto StemForge
+# StemForge Assets
 
-branding/stemforge_logo_mark.png        -> isotipo principal usado por la app
-branding/stemforge_logo_mark.ico        -> icono Windows/instalador
-branding/stemforge_wordmark.png         -> logotipo horizontal usado en cabecera
-branding/stemforge_logo_full.png        -> lockup completo usado en Acerca de
-branding/stemforge_logo_mark_source.png -> fuente limpia del isotipo
-branding/stemforge_wordmark_source.png  -> fuente del logotipo horizontal
-logo.png                                -> alias del logo completo para compatibilidad
-icons/                                  -> iconos UI
+```text
+branding/stemforge_logo_mark.png        -> main app mark
+branding/stemforge_logo_mark.ico        -> Windows/installer icon
+branding/stemforge_wordmark.png         -> horizontal wordmark used in the header
+branding/stemforge_logo_full.png        -> full lockup used in About
+branding/stemforge_logo_mark_source.png -> clean source mark
+branding/stemforge_wordmark_source.png  -> horizontal wordmark source
+logo.png                                -> compatibility alias for the full logo
+icons/                                  -> UI icons
+screenshots/                            -> README / GitHub preview screenshots
+```
