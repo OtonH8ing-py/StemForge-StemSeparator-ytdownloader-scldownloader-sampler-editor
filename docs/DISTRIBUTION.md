@@ -1,16 +1,20 @@
-# Distribución de StemForge
+# StemForge Distribution
 
-Versión: `1.0.0`
+Version: `1.1.0`
 
-## Formas de distribución
+This document describes the recommended public distribution flow for StemForge.
 
-1. Código fuente para desarrolladores.
-2. Portable Windows completo.
-3. Instalador Windows desde GitHub Releases.
+## Distribution channels
 
-Los binarios grandes se publican como assets de GitHub Releases, no como archivos normales del repositorio.
+1. Source code for developers and advanced users.
+2. Complete Windows portable folder.
+3. Complete Windows installer published through GitHub Releases.
 
-## Código fuente
+Large generated binaries should be published as GitHub Release assets, not committed as normal repository files.
+
+## Running from source
+
+The base environment runs the desktop app, downloads, player, editor, and analysis features:
 
 ```powershell
 py -3.11 -m venv .venv
@@ -19,56 +23,59 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-Para stems:
+Stem separation uses dedicated environments on Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
 ```
 
-## Portable Windows completo
+## Complete Windows portable build
 
-Antes de generar el portable, coloca:
+Before building the portable folder, place FFmpeg binaries here:
 
 ```text
 bin/ffmpeg.exe
 bin/ffprobe.exe
 ```
 
-Y, si quieres MDXNet listo:
+For MDXNet support, place compatible models here:
 
 ```text
 models/mdx/*.onnx
 ```
 
-Luego ejecuta:
+Then run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare_full_windows_release.ps1
 ```
 
-Salida esperada:
+Expected output:
 
 ```text
 dist/StemForge_Portable/
 ```
 
-## Instalador Windows
+The complete folder can be zipped and moved to another Windows PC. Do not move `StemForge.exe` out of the folder.
 
-1. Instala Inno Setup 6.
-2. Genera `dist/StemForge_Portable/`.
-3. Abre `installer/StemForge.iss`.
-4. Pulsa Compile.
+## Windows installer
 
-Salida:
+1. Install Inno Setup 6.
+2. Generate `dist/StemForge_Portable/`.
+3. Open `installer/StemForge.iss`.
+4. Compile the installer.
+5. Test the generated setup on a clean Windows machine.
+
+Expected output:
 
 ```text
-installer_output/StemForge_Setup_v1.0.0.exe
+installer_output/StemForge_Setup_v1.1.0.exe
 ```
 
-El usuario final no debería tener que instalar Python ni FFmpeg aparte si el build se ha generado completo.
+The installer should include the portable app, FFmpeg, the dedicated stem environments, and compatible MDX models when those files exist in the portable folder.
 
-## No comitear
+## Do not commit
 
 ```text
 .venv/
@@ -87,3 +94,11 @@ installer_output/
 __pycache__/
 *.pyc
 ```
+
+Also avoid committing generated stems, temporary files, local caches, or local logs.
+
+## Author / contact
+
+- Developer: `OtonH8ing-py`
+- Contact: `adrianoton99@outlook.es`
+- Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`

@@ -29,6 +29,7 @@ except Exception:
     np = None
 
 from ..theme import COLORS, FONTS
+from ..i18n import t
 from ..utils import open_folder, format_time, ensure_dir
 from .icon_loader import IconStore
 from .fast_transport_button import FastTransportButton
@@ -525,7 +526,7 @@ class StemTrackRow(ctk.CTkFrame):
 
         self.edit_button = ctk.CTkButton(
             top,
-            text="Editar",
+            text=t("mixer.edit"),
             width=54,
             height=24,
             command=self.send_to_editor,
@@ -544,7 +545,7 @@ class StemTrackRow(ctk.CTkFrame):
         volrow = ctk.CTkFrame(controls_inner, fg_color="transparent")
         volrow.pack(fill="x")
 
-        vol_label = ctk.CTkLabel(volrow, text="Vol", font=FONTS["small"], text_color=COLORS["muted"], width=28)
+        vol_label = ctk.CTkLabel(volrow, text=t("mixer.volume"), font=FONTS["small"], text_color=COLORS["muted"], width=28)
         vol_label.pack(side="left", padx=(0, 8))
 
         self.volume_slider = ctk.CTkSlider(
@@ -628,7 +629,13 @@ class StemTrackRow(ctk.CTkFrame):
             pass
 
     def _display_name(self):
-        names = {"vocals": "Voz", "instrumental": "Instrumental", "drums": "Batería", "bass": "Bajo", "other": "Otro"}
+        names = {
+            "vocals": t("stem.vocals"),
+            "instrumental": t("stem.instrumental"),
+            "drums": t("stem.drums"),
+            "bass": t("stem.bass"),
+            "other": t("stem.other"),
+        }
         return names.get(self.state.name.lower(), self.state.name.title())
 
     def toggle_mute(self):
@@ -1296,7 +1303,7 @@ class StemResultsPanel(ctk.CTkFrame):
         self._build_empty()
 
     def _build_empty(self):
-        self.empty_label = ctk.CTkLabel(self, text="Resultados de stems: todavía no hay separación realizada.", font=FONTS["small"], text_color=COLORS["muted"], anchor="w")
+        self.empty_label = ctk.CTkLabel(self, text=t("mixer.empty"), font=FONTS["small"], text_color=COLORS["muted"], anchor="w")
         self.empty_label.pack(fill="x", pady=(6, 0))
 
     def _button_image_kwargs(self, icon_name: str, fallback_text: str, size=(18, 18), variant: str = "black"):
@@ -1315,12 +1322,12 @@ class StemResultsPanel(ctk.CTkFrame):
     def _start_audio_prepare(self, *, autoplay: bool = False):
         if not self.audio_engine.available():
             self._audio_prepare_ready = False
-            self._set_audio_status("Audio: no disponible")
+            self._set_audio_status(t("mixer.audio_unavailable"))
             return
 
         if self.audio_engine.is_prepared():
             self._audio_prepare_ready = True
-            self._set_audio_status("Audio: listo", color=COLORS["accent"])
+            self._set_audio_status(t("mixer.audio_ready"), color=COLORS["accent"])
             if autoplay:
                 self.after(0, self.play)
             return
@@ -1328,7 +1335,7 @@ class StemResultsPanel(ctk.CTkFrame):
         if self._audio_prepare_running:
             if autoplay:
                 self._audio_prepare_autoplay = True
-            self._set_audio_status("Audio: preparando...")
+            self._set_audio_status(t("mixer.audio_preparing_dots"))
             return
 
         self._audio_prepare_token += 1
@@ -1336,7 +1343,7 @@ class StemResultsPanel(ctk.CTkFrame):
         self._audio_prepare_running = True
         self._audio_prepare_ready = False
         self._audio_prepare_autoplay = bool(autoplay)
-        self._set_audio_status("Audio: preparando...")
+        self._set_audio_status(t("mixer.audio_preparing_dots"))
 
         def worker():
             ok = False
@@ -1359,11 +1366,11 @@ class StemResultsPanel(ctk.CTkFrame):
         self._audio_prepare_autoplay = False
 
         if ok:
-            self._set_audio_status("Audio: listo", color=COLORS["accent"])
+            self._set_audio_status(t("mixer.audio_ready"), color=COLORS["accent"])
             if should_autoplay:
                 self.play()
         else:
-            self._set_audio_status("Audio: no disponible", color=COLORS["error"])
+            self._set_audio_status(t("mixer.audio_unavailable"), color=COLORS["error"])
             if error:
                 self.log_callback(f"[STEMS_AUDIO] Preparacion fallida: {error}")
 
@@ -1441,7 +1448,7 @@ class StemResultsPanel(ctk.CTkFrame):
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", pady=(6, 2))
-        ctk.CTkLabel(header, text="Mixer de stems", font=("Arial", 16, "bold"), text_color=COLORS["text"]).pack(side="left")
+        ctk.CTkLabel(header, text=t("mixer.title"), font=("Arial", 16, "bold"), text_color=COLORS["text"]).pack(side="left")
         status_text = "WAV reales" if self._using_real_waveforms else "onda de referencia"
         status_color = COLORS["accent"] if self._using_real_waveforms else COLORS["muted"]
         ctk.CTkLabel(
@@ -1452,7 +1459,7 @@ class StemResultsPanel(ctk.CTkFrame):
         ).pack(side="left", padx=(6, 0))
         self.audio_status_label = ctk.CTkLabel(
             header,
-            text="Audio: preparando..." if self.audio_engine.available() else "Audio: no disponible",
+            text=t("mixer.audio_preparing_dots") if self.audio_engine.available() else t("mixer.audio_unavailable"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -1460,7 +1467,7 @@ class StemResultsPanel(ctk.CTkFrame):
 
         self.export_mix_button = ctk.CTkButton(
             header,
-            text="Exportar mezcla",
+            text=t("mixer.export_mix"),
             width=135,
             height=30,
             command=self.export_mix,
@@ -1476,7 +1483,7 @@ class StemResultsPanel(ctk.CTkFrame):
         if output_dir:
             ctk.CTkButton(
                 header,
-                text="Abrir carpeta",
+                text=t("common.open_folder"),
                 image=self.icons.get("open_folder", size=(16, 16), variant="cyan"),
                 compound="left",
                 width=130,
@@ -1494,7 +1501,7 @@ class StemResultsPanel(ctk.CTkFrame):
 
         ctk.CTkLabel(
             preset_row,
-            text="Presets:",
+            text=t("mixer.presets"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         ).pack(side="left", padx=(0, 8))
@@ -1736,7 +1743,7 @@ class StemResultsPanel(ctk.CTkFrame):
             default_name = f"{Path(self.output_dir).name}_mix.wav"
 
         output_path = filedialog.asksaveasfilename(
-            title="Exportar mezcla de stems",
+            title=t("mixer.export_title"),
             initialdir=default_dir,
             initialfile=default_name,
             defaultextension=".wav",
@@ -1816,14 +1823,14 @@ class StemResultsPanel(ctk.CTkFrame):
     def _export_mix_finished(self, output_path: str):
         self._export_running = False
         if hasattr(self, "export_mix_button"):
-            self.export_mix_button.configure(state="normal", text="Exportar mezcla")
+            self.export_mix_button.configure(state="normal", text=t("mixer.export_mix"))
         self._set_audio_status("Export: listo", color=COLORS["accent"])
         self.log_callback(f"[STEMS_EXPORT] Mezcla exportada: {output_path}")
 
     def _export_mix_failed(self, message: str):
         self._export_running = False
         if hasattr(self, "export_mix_button"):
-            self.export_mix_button.configure(state="normal", text="Exportar mezcla")
+            self.export_mix_button.configure(state="normal", text=t("mixer.export_mix"))
         self._set_audio_status("Export: error", color=COLORS["error"])
         self.log_callback(f"[STEMS_EXPORT] Error exportando mezcla: {message}")
 

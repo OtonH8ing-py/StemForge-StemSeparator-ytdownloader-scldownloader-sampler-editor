@@ -17,6 +17,8 @@ import tkinter as tk
 from tkinter import filedialog
 
 from ..config import PLAYER_TEMP_FOLDER, get_ffmpeg_executable
+from ..i18n import t
+from ..i18n.format_labels import display_export_format, internal_export_format
 from ..utils import ensure_dir, format_time
 from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
 from ..perf_logger import now_perf, perf_log
@@ -66,9 +68,9 @@ class TrackEditor(SectionCard):
     ):
         super().__init__(
             parent,
-            title="Editar pista",
+            title=t("editor.title"),
             icon="icon:scissors",
-            subtitle="Recorta una parte de la canción actual y expórtala como archivo nuevo.",
+            subtitle=t("editor.subtitle"),
             start_expanded=False,
             on_expand=self.on_expand_editor,
             on_collapse=self.on_collapse_editor
@@ -91,7 +93,7 @@ class TrackEditor(SectionCard):
         self.editor_volume_var = ctk.DoubleVar(value=80)
 
         self.export_formats = list(EXPORT_FORMATS)
-        self.export_format_var = ctk.StringVar(value="FLAC sin pérdida")
+        self.export_format_var = ctk.StringVar(value=display_export_format("FLAC sin pérdida"))
 
         ensure_dir(PLAYER_TEMP_FOLDER)
 
@@ -262,7 +264,7 @@ class TrackEditor(SectionCard):
 
         self.reload_button = ctk.CTkButton(
             self.top_row,
-            text="Usar canción actual",
+            text=t("editor.use_current"),
             image=self._get_icon("use_current", size=(16, 16)),
             compound="left",
             command=self.load_current_track,
@@ -306,7 +308,7 @@ class TrackEditor(SectionCard):
 
         ctk.CTkLabel(
             self.zoom_row,
-            text="Zoom:",
+            text=t("editor.zoom"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         ).pack(side="left", padx=(0, 8))
@@ -343,7 +345,7 @@ class TrackEditor(SectionCard):
 
         self.zoom_fit_button = ctk.CTkButton(
             self.zoom_row,
-            text="Fit",
+            text=t("editor.fit"),
             command=self.zoom_fit,
             width=54,
             height=28,
@@ -359,7 +361,7 @@ class TrackEditor(SectionCard):
         self.follow_var = tk.BooleanVar(value=True)
         self.follow_checkbox = ctk.CTkCheckBox(
             self.zoom_row,
-            text="Follow",
+            text=t("editor.follow"),
             variable=self.follow_var,
             command=self.on_follow_toggle,
             width=80,
@@ -374,7 +376,7 @@ class TrackEditor(SectionCard):
 
         self.zoom_hint_label = ctk.CTkLabel(
             self.zoom_row,
-            text="Ctrl+rueda: zoom cursor - Shift+rueda / botón derecho: mover",
+            text=t("editor.zoom_hint"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -385,7 +387,7 @@ class TrackEditor(SectionCard):
         self.waveform_row.pack(fill="x", padx=14, pady=(0, 6))
         ctk.CTkLabel(
             self.waveform_row,
-            text="Onda",
+            text=t("editor.waveform"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         ).pack(side="left", padx=(0, 6))
@@ -411,7 +413,7 @@ class TrackEditor(SectionCard):
 
         self.selection_label = ctk.CTkLabel(
             self.info_row,
-            text="Inicio: —   |   Fin: —   |   Duración recorte: —",
+            text=t("editor.selection_empty"),
             font=FONTS["body"],
             text_color=COLORS["text"],
         )
@@ -512,13 +514,62 @@ class TrackEditor(SectionCard):
         )
         self.editor_volume_label.pack(side="left")
 
+        # Zona inferior compacta: controles laterales y textos centrados en una sola franja.
+        self.editor_lower_grid = ctk.CTkFrame(self.editor_box, fg_color="transparent")
+        self.editor_lower_grid.pack(fill="x", padx=14, pady=(8, 10))
+        self.editor_lower_grid.grid_columnconfigure(0, weight=1, minsize=310)
+        self.editor_lower_grid.grid_columnconfigure(1, weight=2, minsize=520)
+        self.editor_lower_grid.grid_columnconfigure(2, weight=1, minsize=310)
+
+        self.left_actions_stack = ctk.CTkFrame(self.editor_lower_grid, fg_color="transparent")
+        self.left_actions_stack.grid(row=0, column=0, sticky="sw", padx=(0, 12))
+
+        self.editor_info_stack = ctk.CTkFrame(self.editor_lower_grid, fg_color="transparent")
+        self.editor_info_stack.grid(row=0, column=1, sticky="nsew")
+
+        self.right_actions_stack = ctk.CTkFrame(self.editor_lower_grid, fg_color="transparent")
+        self.right_actions_stack.grid(row=0, column=2, sticky="se", padx=(12, 0))
+
+        self.status_label = ctk.CTkLabel(
+            self.editor_info_stack,
+            text=t("editor.move_hint"),
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
+            wraplength=720,
+        )
+        self.status_label.pack(anchor="center", pady=(0, 10))
+
+        self.export_folder_label = ctk.CTkLabel(
+            self.editor_info_stack,
+            text=t("editor.destination_current"),
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
+            wraplength=760,
+        )
+        self.export_folder_label.pack(anchor="center", pady=(0, 10))
+
+        self.export_format_hint = ctk.CTkLabel(
+            self.editor_info_stack,
+            text=t("editor.recommendation"),
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
+            wraplength=720,
+        )
+        self.export_format_hint.pack(anchor="center")
+
         # Acciones secundarias
-        self.actions_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
-        self.actions_row.pack(fill="x", padx=14, pady=(0, 12))
+        self.actions_row = ctk.CTkFrame(self.left_actions_stack, fg_color="transparent")
+        self.actions_row.pack(anchor="w", pady=(0, 10))
 
         self.mark_start_button = ctk.CTkButton(
             self.actions_row,
-            text="Inicio aquí",
+            text=t("editor.mark_start_here"),
             command=self.mark_start_here,
             width=115,
             height=34,
@@ -533,7 +584,7 @@ class TrackEditor(SectionCard):
 
         self.mark_end_button = ctk.CTkButton(
             self.actions_row,
-            text="Fin aquí",
+            text=t("editor.mark_end_here"),
             command=self.mark_end_here,
             width=100,
             height=34,
@@ -546,19 +597,9 @@ class TrackEditor(SectionCard):
         )
         self.mark_end_button.pack(side="left", padx=4)
 
-        self.status_label = ctk.CTkLabel(
-            self.actions_row,
-            text="Mueve IN/OUT para elegir el recorte. Click en la forma de onda para mover el cabezal.",
-            font=FONTS["small"],
-            text_color=COLORS["muted"],
-            anchor="center",
-            justify="center",
-        )
-        self.status_label.pack(side="left", padx=16, fill="x", expand=True, anchor="center")
-
         self.export_button = ctk.CTkButton(
-            self.actions_row,
-            text="Exportar recorte",
+            self.right_actions_stack,
+            text=t("editor.export_button"),
             image=self._get_icon("export", size=(16, 16), variant="black"),
             compound="left",
             command=self.export_selection,
@@ -571,24 +612,14 @@ class TrackEditor(SectionCard):
             corner_radius=14,
             font=FONTS["button"],
         )
-        self.export_button.pack(side="right")
+        self.export_button.pack(anchor="e", pady=(0, 10))
 
-        self.export_folder_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
-        self.export_folder_row.pack(fill="x", padx=14, pady=(0, 12))
-
-        self.export_folder_label = ctk.CTkLabel(
-            self.export_folder_row,
-            text="Destino del recorte: carpeta de trabajo actual",
-            font=FONTS["small"],
-            text_color=COLORS["muted"],
-            anchor="center",
-            justify="center",
-        )
-        self.export_folder_label.pack(side="left", fill="x", expand=True, anchor="center")
+        self.export_folder_row = ctk.CTkFrame(self.right_actions_stack, fg_color="transparent")
+        self.export_folder_row.pack(anchor="e")
 
         self.choose_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
-            text="Elegir destino",
+            text=t("editor.choose_destination"),
             image=self._get_icon("choose_folder", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.choose_export_folder,
@@ -600,11 +631,11 @@ class TrackEditor(SectionCard):
             corner_radius=12,
             font=FONTS["body"],
         )
-        self.choose_export_folder_button.pack(side="right", padx=(8, 0))
+        self.choose_export_folder_button.pack(anchor="e")
 
         self.reset_export_folder_button = ctk.CTkButton(
             self.export_folder_row,
-            text="Volver a carpeta principal",
+            text=t("editor.return_main_folder"),
             image=self._get_icon("folder_work", size=(16, 16), variant="cyan"),
             compound="left",
             command=self.reset_export_folder,
@@ -617,12 +648,12 @@ class TrackEditor(SectionCard):
             font=FONTS["body"],
         )
 
-        self.export_format_row = ctk.CTkFrame(self.editor_box, fg_color="transparent")
-        self.export_format_row.pack(fill="x", padx=14, pady=(0, 12))
+        self.export_format_row = ctk.CTkFrame(self.left_actions_stack, fg_color="transparent")
+        self.export_format_row.pack(anchor="w")
 
         self.export_format_label = ctk.CTkLabel(
             self.export_format_row,
-            text="Formato de exportación:",
+            text=t("editor.export_format"),
             font=FONTS["body"],
             text_color=COLORS["text"],
         )
@@ -630,7 +661,7 @@ class TrackEditor(SectionCard):
 
         self.export_format_menu = ctk.CTkOptionMenu(
             self.export_format_row,
-            values=self.export_formats,
+            values=[display_export_format(value) for value in self.export_formats],
             variable=self.export_format_var,
             width=190,
             height=34,
@@ -643,16 +674,6 @@ class TrackEditor(SectionCard):
             font=FONTS["body"],
         )
         self.export_format_menu.pack(side="left")
-
-        self.export_format_hint = ctk.CTkLabel(
-            self.export_format_row,
-            text="Recomendado: FLAC para mínima pérdida. MP3/M4A comprimen y pierden algo de calidad.",
-            font=FONTS["small"],
-            text_color=COLORS["muted"],
-            anchor="center",
-            justify="center",
-        )
-        self.export_format_hint.pack(side="left", padx=(14, 0), fill="x", expand=True)
 
         self.update_export_folder_label()
         self.draw_editor_bar()
@@ -814,7 +835,7 @@ class TrackEditor(SectionCard):
 
         if not self.is_expanded:
             self.body.pack(fill="x", padx=18, pady=(0, 18))
-            self.toggle_button.configure(text="Ocultar ▲")
+            self.toggle_button.configure(text=t("common.hide"))
             self.is_expanded = True
 
         self.status_label.configure(text=f"Stem enviado al editor: {os.path.basename(file_path)}")
@@ -876,7 +897,7 @@ class TrackEditor(SectionCard):
             and self.preview_file
             and os.path.exists(self.preview_file)
         ):
-            self.status_label.configure(text="Editor ya cargado con la canción actual.")
+            self.status_label.configure(text=t("editor.already_current"))
             self.log(f"Editor reutilizado con: {os.path.basename(file_path)}")
             return
 
@@ -908,7 +929,7 @@ class TrackEditor(SectionCard):
         self.zoom_out_button.configure(state="disabled")
         self.zoom_fit_button.configure(state="disabled")
         self.editor_volume_slider.configure(state="disabled")
-        self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
+        self.selection_label.configure(text=t("editor.selection_empty"))
 
         token = uuid.uuid4().hex
         self.load_token = token
@@ -975,7 +996,7 @@ class TrackEditor(SectionCard):
         log_to_file(f"[EDITOR] initial draw elapsed={time.perf_counter() - draw_start:.3f}s colored={bool(self.colored_waveform_values)}")
 
         self.status_label.configure(
-            text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte."
+            text=t("editor.loaded")
         )
         self.log(f"Editor cargado con: {os.path.basename(result.file_path)} ({result.elapsed:.2f}s)")
         log_to_file(
@@ -994,7 +1015,7 @@ class TrackEditor(SectionCard):
     def _start_deferred_waveform_worker(self, file_path: str, preview_wav: str, load_token: str, cached_values: list[dict] | None = None):
         token = uuid.uuid4().hex
         self.waveform_worker_token = token
-        self.status_label.configure(text="Pista cargada. Generando waveform visual en segundo plano...")
+        self.status_label.configure(text=t("editor.status_generating_waveform"))
         cached_values = cached_values or []
         if cached_values:
             self.after(250, lambda v=cached_values, lt=load_token, t=token: self._apply_deferred_waveform(v, lt, t))
@@ -1027,7 +1048,7 @@ class TrackEditor(SectionCard):
         if self.load_token != load_token or self.waveform_worker_token != token:
             return
         if not values:
-            self.status_label.configure(text="Pista cargada. Waveform visual no disponible para esta pista.")
+            self.status_label.configure(text=t("editor.status_waveform_unavailable"))
             return
         self.colored_waveform_values = values
         try:
@@ -1037,7 +1058,7 @@ class TrackEditor(SectionCard):
         draw_start = time.perf_counter()
         self.draw_editor_bar()
         log_to_file(f"[EDITOR] deferred colored draw elapsed={time.perf_counter() - draw_start:.3f}s values={len(values)}")
-        self.status_label.configure(text="Pista cargada. Ajusta IN/OUT, mueve el cabezal y reproduce el recorte.")
+        self.status_label.configure(text=t("editor.loaded"))
 
     def _editor_load_failed(self, message: str, token: str):
         if self.load_token != token:
@@ -1074,7 +1095,7 @@ class TrackEditor(SectionCard):
         self.zoom_out_button.configure(state="disabled")
         self.zoom_fit_button.configure(state="disabled")
         self.editor_volume_slider.configure(state="disabled")
-        self.selection_label.configure(text="Inicio: —   |   Fin: —   |   Duración recorte: —")
+        self.selection_label.configure(text=t("editor.selection_empty"))
         self.draw_editor_bar()
 
     # ------------------------------------------------------------
@@ -1710,13 +1731,13 @@ class TrackEditor(SectionCard):
 
     def choose_export_folder(self):
         folder = filedialog.askdirectory(
-            title="Elige dónde guardar el recorte",
+            title=t("editor.save_dialog_title"),
             initialdir=self.get_effective_export_folder()
         )
 
         if folder:
             self.set_export_folder(folder)
-            self.status_label.configure(text=f"Destino del recorte cambiado a: {folder}")
+            self.status_label.configure(text=t("editor.destination_changed", folder=folder))
 
     def set_export_folder(self, folder: str | None):
         self.export_folder = folder if folder and os.path.isdir(folder) else None
@@ -1738,22 +1759,20 @@ class TrackEditor(SectionCard):
         self.refresh_track_selector()
         workspace_track = self.get_selected_editor_track() or self.get_current_file()
         if workspace_track and os.path.exists(workspace_track):
-            self.status_label.configure(text="Volviendo a la carpeta principal y cargando la pista actual...")
+            self.status_label.configure(text=t("editor.returning_main_folder"))
             self.stop_editor_audio(reset_position=False)
             self.load_file(workspace_track, stop_main=False, force_reload=True)
         else:
-            self.status_label.configure(text="El recorte se guardará en la carpeta de trabajo actual.")
+            self.status_label.configure(text=t("editor.export_destination_current"))
 
     def update_export_folder_label(self):
         folder = self.get_effective_export_folder()
 
-        if self.export_folder:
-            prefix = "Destino del recorte:"
-        else:
-            prefix = "Destino del recorte (por defecto):"
-
         try:
-            text = f"{prefix} {folder}"
+            if self.export_folder:
+                text = t("editor.destination_custom", folder=folder)
+            else:
+                text = t("editor.destination_default", folder=folder)
             max_len = 105
 
             if len(text) > max_len:
@@ -1762,7 +1781,7 @@ class TrackEditor(SectionCard):
             self.export_folder_label.configure(text=text)
             if self.export_folder:
                 if not self.reset_export_folder_button.winfo_ismapped():
-                    self.reset_export_folder_button.pack(side="right")
+                    self.reset_export_folder_button.pack(anchor="e", pady=(8, 0))
             else:
                 if self.reset_export_folder_button.winfo_ismapped():
                     self.reset_export_folder_button.pack_forget()
@@ -1778,13 +1797,13 @@ class TrackEditor(SectionCard):
             return
 
         if self.end_time - self.start_time < 0.5:
-            self.status_label.configure(text="El recorte es demasiado corto.")
+            self.status_label.configure(text=t("editor.too_short"))
             return
 
         self.stop_editor_audio(reset_position=False)
         self.export_button.configure(state="disabled", text="Exportando...")
         self.status_label.configure(
-            text=f"Exportando recorte en {self.export_format_var.get()} con FFmpeg..."
+            text=t("editor.exporting_ffmpeg", format=self.export_format_var.get())
         )
 
         thread = threading.Thread(target=self._export_thread, daemon=True)
@@ -1794,7 +1813,7 @@ class TrackEditor(SectionCard):
         try:
             input_path = self.original_file
             folder = self.get_effective_export_folder()
-            selected_format = self.export_format_var.get()
+            selected_format = internal_export_format(self.export_format_var.get())
 
             output_path, ffmpeg_audio_args = build_cut_output_path(
                 input_path=input_path,
@@ -1836,14 +1855,14 @@ class TrackEditor(SectionCard):
             self.after(0, lambda m=msg: self.export_failed(m))
 
     def export_finished(self, output_path: str):
-        self.export_button.configure(state="normal", text="💾 Exportar recorte")
-        self.status_label.configure(text=f"Recorte exportado: {os.path.basename(output_path)}")
+        self.export_button.configure(state="normal", text=t("editor.export_button"))
+        self.status_label.configure(text=t("editor.exported", name=os.path.basename(output_path)))
         self.log(f"Recorte exportado: {output_path}")
         self.on_export(output_path)
 
     def export_failed(self, message: str):
-        self.export_button.configure(state="normal", text="💾 Exportar recorte")
-        self.status_label.configure(text=f"Error exportando: {message}")
+        self.export_button.configure(state="normal", text=t("editor.export_button"))
+        self.status_label.configure(text=t("editor.export_error", message=message))
         self.log(f"Error exportando recorte: {message}")
 
     @staticmethod
@@ -1858,9 +1877,10 @@ class TrackEditor(SectionCard):
         selected_duration = max(0, self.end_time - self.start_time)
 
         self.selection_label.configure(
-            text=(
-                f"Inicio: {format_time(self.start_time)}   |   "
-                f"Fin: {format_time(self.end_time)}   |   "
-                f"Duración recorte: {format_time(selected_duration)}"
+            text=t(
+                "editor.selection",
+                start=format_time(self.start_time),
+                end=format_time(self.end_time),
+                duration=format_time(selected_duration),
             )
         )

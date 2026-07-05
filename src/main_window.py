@@ -33,7 +33,10 @@ from .analyzer import AudioAnalyzer
 from .errors import get_friendly_error
 from .utils import ensure_dir, open_folder, format_time
 from .settings import get_last_output_folder, is_writable_folder, set_last_output_folder
+from .settings import get_language as get_saved_language, has_saved_language, set_language as save_language
 from .settings import should_show_welcome, set_show_welcome
+from .i18n import set_language as set_app_language, t
+from .i18n.format_labels import display_download_format, internal_download_format
 from .theme import COLORS, FONTS
 from .components.collapsible_log import CollapsibleLog
 from .components.about_panel import AboutPanel
@@ -76,6 +79,12 @@ class DownloaderApp(ctk.CTk):
         self.configure(fg_color=COLORS["bg"])
         self._window_icon_photo = None
         self._apply_brand_icon()
+        self._language_selector_opened = False
+        self._initial_language_choice = None
+
+        set_app_language(get_saved_language())
+        if not has_saved_language():
+            self._select_initial_language()
 
         self.output_folder = get_last_output_folder()
         ensure_dir(self.output_folder)
@@ -113,6 +122,11 @@ class DownloaderApp(ctk.CTk):
         self._transport_shortcut_target = "player"
 
         self._build_ui()
+        if self._language_selector_opened:
+            try:
+                self.deiconify()
+            except Exception:
+                pass
         self._bind_keyboard_shortcuts()
         self.after(80, self._maximize_window)
         self.after(700, self._show_welcome_if_needed)
@@ -135,6 +149,106 @@ class DownloaderApp(ctk.CTk):
         self.log("Todas las descargas irán a la carpeta seleccionada por el usuario.")
         self.log("El análisis musical usa caché y worker interno ligero.")
         self.log(f"Carpeta actual: {self.output_folder}")
+
+    def _download_format_values(self, formats: list[str]) -> list[str]:
+        return [display_download_format(value) for value in formats]
+
+    def _set_download_format(self, internal_value: str):
+        self.format_var.set(display_download_format(internal_value))
+
+    def _get_download_format(self) -> str:
+        return internal_download_format(self.format_var.get())
+
+    def _select_initial_language(self):
+        self._language_selector_opened = True
+        try:
+            self.withdraw()
+        except Exception:
+            pass
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("StemForge - Language / Idioma")
+        dialog.geometry("430x260")
+        dialog.resizable(False, False)
+        dialog.configure(fg_color=COLORS["bg"])
+        dialog.transient(self)
+        dialog.grab_set()
+
+        selected = ctk.StringVar(value="es")
+
+        shell = ctk.CTkFrame(
+            dialog,
+            fg_color=COLORS["card"],
+            border_color=COLORS["border"],
+            border_width=1,
+            corner_radius=18,
+        )
+        shell.pack(fill="both", expand=True, padx=16, pady=16)
+
+        ctk.CTkLabel(
+            shell,
+            text="StemForge",
+            font=FONTS["section"],
+            text_color=COLORS["text_strong"],
+        ).pack(pady=(18, 4))
+        ctk.CTkLabel(
+            shell,
+            text="Elige el idioma / Choose language",
+            font=FONTS["body"],
+            text_color=COLORS["muted"],
+        ).pack(pady=(0, 16))
+
+        options = ctk.CTkFrame(shell, fg_color="transparent")
+        options.pack(pady=(0, 18))
+        ctk.CTkRadioButton(
+            options,
+            text="Español",
+            variable=selected,
+            value="es",
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["text"],
+        ).pack(anchor="w", pady=4)
+        ctk.CTkRadioButton(
+            options,
+            text="English",
+            variable=selected,
+            value="en",
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["text"],
+        ).pack(anchor="w", pady=4)
+
+        def confirm():
+            language = save_language(selected.get())
+            set_app_language(language)
+            self._initial_language_choice = language
+            dialog.destroy()
+
+        ctk.CTkButton(
+            shell,
+            text="Continuar / Continue",
+            command=confirm,
+            width=170,
+            height=38,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            text_color=COLORS["bg"],
+            corner_radius=14,
+            font=FONTS["button"],
+        ).pack(pady=(0, 14))
+
+        dialog.protocol("WM_DELETE_WINDOW", confirm)
+        try:
+            dialog.update_idletasks()
+            width = dialog.winfo_width()
+            height = dialog.winfo_height()
+            x = max(0, (dialog.winfo_screenwidth() - width) // 2)
+            y = max(0, (dialog.winfo_screenheight() - height) // 2)
+            dialog.geometry(f"{width}x{height}+{x}+{y}")
+        except Exception:
+            pass
+        self.wait_window(dialog)
 
     def _warmup_stem_backends_async(self):
         def worker():
@@ -548,9 +662,9 @@ class DownloaderApp(ctk.CTk):
     def _build_download_card(self):
         self.download_card = SectionCard(
             self.main_frame,
-            title="Nueva descarga",
+            title=t("download.title"),
             icon="icon:download",
-            subtitle="Pega un enlace, elige formato y descarga en tu carpeta actual.",
+            subtitle=t("download.subtitle"),
             start_expanded=True
         )
         self.download_card.pack(fill="x", padx=8, pady=(0, 12))
@@ -562,7 +676,7 @@ class DownloaderApp(ctk.CTk):
 
         self.header_choose_folder_button = ctk.CTkButton(
             self.download_header_folder,
-            text="Espacio de trabajo",
+            text=t("download.workspace"),
             command=self.choose_folder,
             width=145,
             height=30,
@@ -576,7 +690,7 @@ class DownloaderApp(ctk.CTk):
 
         self.header_folder_label = ctk.CTkLabel(
             self.download_header_folder,
-            text=f"Carpeta: {self.output_folder}",
+            text=t("download.folder", folder=self.output_folder),
             font=FONTS["small"],
             text_color=COLORS["muted"],
             width=420,
@@ -588,7 +702,7 @@ class DownloaderApp(ctk.CTk):
         body = self.download_card.body
 
         self.download_inner = ctk.CTkFrame(body, fg_color="transparent")
-        self.download_inner.pack(anchor="w", pady=(0, 4))
+        self.download_inner.pack(anchor="center", pady=(0, 4))
         self.download_inner.grid_columnconfigure(0, weight=0)
         self.download_inner.grid_columnconfigure(1, weight=0)
         self.download_inner.grid_columnconfigure(2, weight=1)
@@ -624,7 +738,7 @@ class DownloaderApp(ctk.CTk):
             self.circle_panel,
             size=134,
             stroke=9,
-            title="Descarga",
+            title=t("download.circle_title"),
             command=self.start_download,
         )
         self.download_circle.pack(expand=True)
@@ -636,16 +750,16 @@ class DownloaderApp(ctk.CTk):
             corner_radius=16,
             border_width=1,
             border_color=COLORS["border"],
-            width=620,
+            width=760,
             height=122,
         )
-        self.download_status_panel.grid(row=0, column=2, sticky="nw", padx=(16, 0), pady=(96, 0))
+        self.download_status_panel.grid(row=0, column=2, sticky="nw", padx=(30, 0), pady=(96, 0))
         self.download_status_panel.grid_propagate(False)
         self.download_status_panel.pack_propagate(False)
 
         self.download_status_title = ctk.CTkLabel(
             self.download_status_panel,
-            text="Estado de descarga",
+            text=t("download.status_title"),
             font=FONTS["label"],
             text_color=COLORS["text"],
         )
@@ -653,13 +767,13 @@ class DownloaderApp(ctk.CTk):
 
         self.download_status_line_1 = ctk.CTkLabel(
             self.download_status_panel,
-            text="Listo para descargar.",
+            text=t("download.ready"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
-            width=580,
+            width=720,
             anchor="w",
             justify="left",
-            wraplength=580,
+            wraplength=720,
         )
         self.download_status_line_1.pack(anchor="w", fill="x", padx=14)
 
@@ -668,10 +782,10 @@ class DownloaderApp(ctk.CTk):
             text="",
             font=FONTS["small"],
             text_color=COLORS["muted"],
-            width=580,
+            width=720,
             anchor="w",
             justify="left",
-            wraplength=580,
+            wraplength=720,
         )
         self.download_status_line_2.pack(anchor="w", fill="x", padx=14, pady=(4, 0))
 
@@ -691,7 +805,7 @@ class DownloaderApp(ctk.CTk):
         self.platform_box.pack_propagate(False)
 
         self.platform_label = ctk.CTkLabel(
-            self.platform_box, text="Plataforma", font=FONTS["label"], text_color=COLORS["text"]
+            self.platform_box, text=t("download.platform"), font=FONTS["label"], text_color=COLORS["text"]
         )
         self.platform_label.pack(anchor="w", padx=14, pady=(10, 4))
 
@@ -727,14 +841,14 @@ class DownloaderApp(ctk.CTk):
         self.format_box.pack_propagate(False)
 
         self.format_label = ctk.CTkLabel(
-            self.format_box, text="Formato", font=FONTS["label"], text_color=COLORS["text"]
+            self.format_box, text=t("download.format"), font=FONTS["label"], text_color=COLORS["text"]
         )
         self.format_label.pack(anchor="w", padx=14, pady=(10, 4))
 
-        self.format_var = ctk.StringVar(value="Mejor audio original")
+        self.format_var = ctk.StringVar(value=display_download_format("Mejor audio original"))
         self.format_menu = ctk.CTkOptionMenu(
             self.format_box,
-            values=YOUTUBE_FORMATS,
+            values=self._download_format_values(YOUTUBE_FORMATS),
             variable=self.format_var,
             width=150,
             height=34,
@@ -763,7 +877,7 @@ class DownloaderApp(ctk.CTk):
 
         self.url_label = ctk.CTkLabel(
             self.url_box,
-            text="URL",
+            text=t("download.url"),
             font=FONTS["label"],
             text_color=COLORS["text"],
         )
@@ -773,7 +887,7 @@ class DownloaderApp(ctk.CTk):
             self.url_box,
             width=710,
             height=40,
-            placeholder_text="Pega aquí la URL de YouTube",
+            placeholder_text=t("download.url_placeholder_youtube"),
             fg_color=COLORS["card"],
             border_color=COLORS["border"],
             text_color=COLORS["text"],
@@ -804,7 +918,7 @@ class DownloaderApp(ctk.CTk):
 
         self.folder_button = ctk.CTkButton(
             self.actions_row,
-            text="Elegir carpeta",
+            text=t("common.choose_folder"),
             image=self.icons.get("folder", size=(18, 18), variant="cyan"),
             compound="left",
             command=self.choose_folder,
@@ -817,7 +931,7 @@ class DownloaderApp(ctk.CTk):
 
         self.open_folder_button = ctk.CTkButton(
             self.actions_row,
-            text="Abrir",
+            text=t("download.open"),
             image=self.icons.get("open_folder", size=(18, 18), variant="cyan"),
             compound="left",
             command=self.open_output_folder,
@@ -830,7 +944,7 @@ class DownloaderApp(ctk.CTk):
 
         self.folder_label = ctk.CTkLabel(
             self.controls_panel,
-            text=f"Carpeta: {self.output_folder}",
+            text=t("download.folder", folder=self.output_folder),
             wraplength=720,
             font=FONTS["small"],
             text_color=COLORS["muted"],
@@ -840,9 +954,9 @@ class DownloaderApp(ctk.CTk):
     def _build_analysis_card(self):
         self.analysis_frame = SectionCard(
             self.main_frame,
-            title="Análisis musical",
+            title=t("analysis.title"),
             icon="icon:analysis",
-            subtitle="Automático: analiza canciones nuevas y guarda BPM/tonalidad en caché.",
+            subtitle=t("analysis.subtitle"),
             start_expanded=False
         )
         self.analysis_frame.pack(fill="x", padx=8, pady=(0, 12))
@@ -853,7 +967,7 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_result_label = ctk.CTkLabel(
             self.analysis_header_row,
-            text="BPM: —   |   Tonalidad: Sin analizar   |   Camelot: —",
+            text=t("analysis.result", bpm="--", key=t("analysis.unanalyzed"), camelot="--"),
             font=("Arial", 18, "bold"),
             text_color=COLORS["text"],
         )
@@ -865,7 +979,7 @@ class DownloaderApp(ctk.CTk):
         # Mantenemos el botón creado internamente sin mostrarlo para no romper callbacks antiguos.
         self.analysis_button = ctk.CTkButton(
             self.analysis_header_row,
-            text="Analizar",
+            text=t("analysis.analyze"),
             command=self.analyze_current_track_manual,
             width=110,
             height=34,
@@ -878,7 +992,7 @@ class DownloaderApp(ctk.CTk):
 
         self.reanalyze_library_button = ctk.CTkButton(
             self.analysis_header_row,
-            text="Reanalizar lista",
+            text=t("analysis.reanalyze"),
             command=self.reanalyze_library_once,
             width=140,
             height=34,
@@ -892,7 +1006,7 @@ class DownloaderApp(ctk.CTk):
 
         self.analysis_note_label = ctk.CTkLabel(
             body,
-            text="Automático: analiza en segundo plano con audio ligero y guarda caché.",
+            text=t("analysis.subtitle"),
             font=FONTS["small"],
             text_color=COLORS["muted"],
         )
@@ -901,9 +1015,9 @@ class DownloaderApp(ctk.CTk):
     def _build_stem_separator_card(self):
         self.stem_separator_card = SectionCard(
             self.main_frame,
-            title="Separador de stems",
+            title=t("stems.title"),
             icon="icon:waveform",
-            subtitle="Experimental: elige una canción fija y prepara separación vocal/instrumental o 4 stems.",
+            subtitle=t("stems.subtitle"),
             start_expanded=False,
             on_expand=lambda: self.stem_separator_panel.activate_panel() if hasattr(self, "stem_separator_panel") else None,
         )
@@ -1127,16 +1241,16 @@ class DownloaderApp(ctk.CTk):
         self.url_entry.delete(0, "end")
 
         if selected_platform == "YouTube":
-            self.url_entry.configure(placeholder_text="Pega aquí la URL de YouTube")
-            self.format_menu.configure(values=YOUTUBE_FORMATS)
-            if self.format_var.get() not in YOUTUBE_FORMATS:
-                self.format_var.set("Mejor audio original")
+            self.url_entry.configure(placeholder_text=t("download.url_placeholder_youtube"))
+            self.format_menu.configure(values=self._download_format_values(YOUTUBE_FORMATS))
+            if self._get_download_format() not in YOUTUBE_FORMATS:
+                self._set_download_format("Mejor audio original")
             self.log("Plataforma seleccionada: YouTube.")
         elif selected_platform == "SoundCloud":
-            self.url_entry.configure(placeholder_text="Pega aquí la URL de SoundCloud")
-            self.format_menu.configure(values=SOUNDCLOUD_FORMATS)
-            if self.format_var.get() == "MP4":
-                self.format_var.set("Mejor audio original")
+            self.url_entry.configure(placeholder_text=t("download.url_placeholder_soundcloud"))
+            self.format_menu.configure(values=self._download_format_values(SOUNDCLOUD_FORMATS))
+            if self._get_download_format() == "MP4":
+                self._set_download_format("Mejor audio original")
             self.log("Plataforma seleccionada: SoundCloud.")
 
     def choose_folder(self):
@@ -1160,10 +1274,10 @@ class DownloaderApp(ctk.CTk):
             self.log(f"Carpeta cambiada a: {self.output_folder}")
 
     def update_work_folder_labels(self):
-        self.folder_label.configure(text=f"Carpeta: {self.output_folder}")
+        self.folder_label.configure(text=t("download.folder", folder=self.output_folder))
 
         if hasattr(self, "header_folder_label"):
-            text = f"Carpeta: {self.output_folder}"
+            text = t("download.folder", folder=self.output_folder)
 
             if len(text) > 92:
                 text = text[:40] + " ... " + text[-48:]
@@ -1180,13 +1294,13 @@ class DownloaderApp(ctk.CTk):
         try:
             clipboard_text = self.clipboard_get().strip()
             if not clipboard_text:
-                messagebox.showwarning("Portapapeles vacío", "No hay texto en el portapapeles.")
+                messagebox.showwarning(t("popup.empty_clipboard_title"), t("popup.empty_clipboard_message"))
                 return
             self.url_entry.delete(0, "end")
             self.url_entry.insert(0, clipboard_text)
             self.log("URL pegada desde el portapapeles.")
         except Exception:
-            messagebox.showwarning("Portapapeles vacío", "No se pudo leer texto del portapapeles.")
+            messagebox.showwarning(t("popup.empty_clipboard_title"), t("popup.clipboard_read_error"))
 
     # ------------------------------------------------------------
     # THREAD-SAFE UI HELPERS
@@ -1212,9 +1326,9 @@ class DownloaderApp(ctk.CTk):
     def set_download_button_state(self, enabled: bool):
         def update():
             if enabled:
-                self.download_button.configure(state="normal", text="Descargar")
+                self.download_button.configure(state="normal", text=t("download.button"))
             else:
-                self.download_button.configure(state="disabled", text="Descargando...")
+                self.download_button.configure(state="disabled", text=t("download.downloading", name=""))
         self.after(0, update)
 
     def set_progress(self, value: float):
@@ -1224,7 +1338,8 @@ class DownloaderApp(ctk.CTk):
         self.after(0, lambda: self.download_circle.reset())
         self.set_download_status("idle")
 
-    def _short_download_name(self, file_path: str | None, fallback: str = "archivo") -> str:
+    def _short_download_name(self, file_path: str | None, fallback: str | None = None) -> str:
+        fallback = fallback or t("download.file_fallback")
         if not file_path:
             return fallback
         name = os.path.basename(str(file_path))
@@ -1242,28 +1357,28 @@ class DownloaderApp(ctk.CTk):
         self._download_stage = stage
 
         def update():
-            current_name = self._download_display_name or "archivo"
-            fmt = self._download_selected_format or self.format_var.get()
+            current_name = self._download_display_name or t("download.file_fallback")
+            fmt = display_download_format(self._download_selected_format or self._get_download_format())
 
             if stage == "idle":
-                self.download_status_line_1.configure(text="Listo para descargar.", text_color=COLORS["muted"])
+                self.download_status_line_1.configure(text=t("download.ready"), text_color=COLORS["muted"])
                 last_text = (
-                    f"Última descarga: {self._last_session_download_name}"
+                    t("download.last_download", name=self._last_session_download_name)
                     if self._last_session_download_name
-                    else "Última descarga: todavía no hay descargas en esta sesión."
+                    else t("download.no_session_download")
                 )
                 self.download_status_line_2.configure(text=last_text, text_color=COLORS["muted"])
             elif stage == "downloading":
-                self.download_status_line_1.configure(text=f"Descargando: {current_name}", text_color=COLORS["text"])
-                self.download_status_line_2.configure(text="Esperando procesamiento final...", text_color=COLORS["muted"])
+                self.download_status_line_1.configure(text=t("download.downloading", name=current_name), text_color=COLORS["text"])
+                self.download_status_line_2.configure(text=t("download.waiting_processing"), text_color=COLORS["muted"])
             elif stage == "downloaded":
-                self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
-                self.download_status_line_2.configure(text=f"Convirtiendo a: {fmt}", text_color=COLORS["text"])
+                self.download_status_line_1.configure(text=t("download.downloaded", name=current_name), text_color=COLORS["success"])
+                self.download_status_line_2.configure(text=t("download.converting_to", format=fmt), text_color=COLORS["text"])
             elif stage == "finished":
-                self.download_status_line_1.configure(text=f"Descargado: {current_name}  OK", text_color=COLORS["success"])
-                self.download_status_line_2.configure(text=f"Listo en formato: {fmt}", text_color=COLORS["success"])
+                self.download_status_line_1.configure(text=t("download.downloaded", name=current_name), text_color=COLORS["success"])
+                self.download_status_line_2.configure(text=t("download.completed", format=fmt), text_color=COLORS["success"])
             elif stage == "error":
-                self.download_status_line_1.configure(text=f"Error descargando: {current_name}", text_color=COLORS["danger"])
+                self.download_status_line_1.configure(text=t("download.error_downloading", name=current_name), text_color=COLORS["danger"])
                 self.download_status_line_2.configure(text="", text_color=COLORS["muted"])
 
         self.after(0, update)
@@ -1271,7 +1386,7 @@ class DownloaderApp(ctk.CTk):
     def set_analysis_result(self, bpm="—", key="—", camelot="—"):
         def update():
             self.analysis_result_label.configure(
-                text=f"BPM: {bpm}   |   Tonalidad: {key}   |   Camelot: {camelot}"
+                text=t("analysis.result", bpm=bpm, key=key, camelot=camelot)
             )
         self.after(0, update)
 
@@ -1281,24 +1396,24 @@ class DownloaderApp(ctk.CTk):
 
     def start_download(self):
         platform = self.platform_var.get()
-        selected_format = self.format_var.get()
+        selected_format = self._get_download_format()
         url = self.url_entry.get().strip()
 
         if not url:
-            messagebox.showwarning("Falta URL", f"Pega una URL de {platform} antes de descargar.")
+            messagebox.showwarning(t("popup.missing_url_title"), t("popup.missing_url_message", platform=platform))
             return
 
         if not self.downloader.validate_url(platform, url):
             messagebox.showwarning(
-                "URL no válida",
-                f"Has elegido {platform}, pero la URL no parece ser de {platform}."
+                t("popup.invalid_url_title"),
+                t("popup.invalid_url_message", platform=platform)
             )
             return
 
         if platform == "SoundCloud" and selected_format == "MP4":
             messagebox.showwarning(
-                "Formato no válido",
-                "SoundCloud es una plataforma de audio. Elige un formato de audio."
+                t("popup.invalid_format_title"),
+                t("popup.soundcloud_audio_only")
             )
             return
 
@@ -1361,8 +1476,8 @@ class DownloaderApp(ctk.CTk):
                     "No cargo una canción anterior para evitar errores."
                 )
                 self.show_info(
-                    "Completado",
-                    f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                    t("popup.download_completed_title"),
+                    t("popup.download_completed_message", path=output_path),
                     on_close=self.reset_progress,
                 )
 
@@ -1386,8 +1501,8 @@ class DownloaderApp(ctk.CTk):
             self._last_session_download_name = self._short_download_name(file_path)
             self.set_download_status("finished", name=file_path, selected_format=selected_format)
             self.show_info(
-                "Completado",
-                f"Descarga completada.\n\nGuardado en:\n{output_path}",
+                t("popup.download_completed_title"),
+                t("popup.download_completed_message", path=output_path),
                 on_close=self.reset_progress,
             )
 
@@ -1491,7 +1606,7 @@ class DownloaderApp(ctk.CTk):
         self.batch_analysis_stop_requested = False
         self.analysis_spinner.start()
         try:
-            self.reanalyze_library_button.configure(state="disabled", text="Reanalizando...")
+            self.reanalyze_library_button.configure(state="disabled", text=t("analysis.reanalyzing"))
         except Exception:
             pass
         self.log(f"Reanalisis completo solicitado: {len(unique_files)} pistas.")
@@ -1537,7 +1652,7 @@ class DownloaderApp(ctk.CTk):
         self.batch_analysis_running = False
         self.analysis_spinner.stop()
         try:
-            self.reanalyze_library_button.configure(state="normal", text="Reanalizar lista")
+            self.reanalyze_library_button.configure(state="normal", text=t("analysis.reanalyze"))
         except Exception:
             pass
         self.log("Reanalisis de lista terminado.")

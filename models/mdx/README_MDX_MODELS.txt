@@ -1,13 +1,13 @@
-# Modelos MDXNet
+# MDXNet Models
 
-Coloca aquí modelos MDXNet compatibles en formato `.onnx`.
+Place compatible MDXNet `.onnx` models here.
 
-Ejemplo:
+Example:
 
 ```text
-models/mdx/NombreDelModelo.onnx
+models/mdx/ModelName.onnx
 ```
 
-Los modelos no se suben al repositorio fuente.
+Models are not committed to the source repository.
 
-Si quieres que el instalador/portable venga con MDXNet listo, coloca aquí el modelo antes de crear el build, siempre que su licencia permita redistribuirlo.
+If you want the installer or portable build to ship with MDXNet ready to use, place the model here before creating the build, and only redistribute it when the model license allows it.

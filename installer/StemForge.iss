@@ -1,5 +1,5 @@
-#define MyAppName "StemForge"
-#define MyAppVersion "1.0.0"
+﻿#define MyAppName "StemForge"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "OtonH8ing-py"
 #define MyAppExeName "StemForge.exe"
 
@@ -26,10 +26,10 @@ SetupLogging=yes
 CloseApplications=yes
 
 [Languages]
-Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
 Source: "..\dist\StemForge_Portable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pyc,*.pyo,*.pdb,*.lib,*.h,*.hpp,*.c,*.cpp,*.cu,*.cuh,*\__pycache__\*,*\tests\*,*\test\*,*\benchmarks\*,*\torch\include\*,*\torch\share\*"
@@ -39,7 +39,7 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Open {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure WritePortableVenvCfg(VenvName: String);
@@ -134,20 +134,20 @@ begin
   if not FileExists(ExpandConstant('{app}\python311_runtime\python.exe')) then
     Missing := Missing + #13#10 + '- Python 3.11 runtime portable';
   if not FileExists(ExpandConstant('{app}\.venv_demucs\Scripts\python.exe')) then
-    Missing := Missing + #13#10 + '- Entorno Demucs/PyTorch';
+    Missing := Missing + #13#10 + '- Demucs/PyTorch environment';
   if not FileExists(ExpandConstant('{app}\.venv_mdx\Scripts\python.exe')) then
-    Missing := Missing + #13#10 + '- Entorno MDXNet';
+    Missing := Missing + #13#10 + '- MDXNet environment';
   if not HasMdxModel() then
-    Missing := Missing + #13#10 + '- Modelo MDX';
+    Missing := Missing + #13#10 + '- MDX model';
   if not HasDemucsCheckpoint() then
     Missing := Missing + #13#10 + '- Checkpoint Demucs';
 
   if Missing <> '' then
   begin
     MsgBox(
-      'La instalacion termino, pero faltan componentes para una build completa:' +
+      'Installation finished, but some components required for a complete build are missing:' +
       Missing + #13#10#13#10 +
-      'Vuelve a generar dist\StemForge_Portable con build_portable.ps1 antes de compilar el instalador.',
+      'Regenerate dist\StemForge_Portable with the full release build script before compiling the installer.',
       mbCriticalError,
       MB_OK
     );

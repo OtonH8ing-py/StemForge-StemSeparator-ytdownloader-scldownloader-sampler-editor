@@ -1,57 +1,64 @@
 # StemForge
 
-**StemForge** es una aplicación local de escritorio para descargar contenido permitido, reproducirlo, analizar BPM/tonalidad, editar audio y separar stems con Demucs o MDXNet.
+**StemForge** is a local desktop app for downloading permitted media, playing and organizing audio, analyzing BPM/key/Camelot, editing tracks, and separating stems with Demucs or MDXNet.
 
-**Sampler - Downloader - Stem & Audio Editor**
+**Sampler - Downloader - Stem Separator - Audio Editor**
 
-Versión: `1.0.0`
+Version: `1.1.0`
 
-## Funciones principales
+## What's new in 1.1.0
 
-- Descarga desde YouTube y SoundCloud mediante `yt-dlp`.
-- Conversión a formatos de audio/vídeo usando FFmpeg.
-- Reproductor integrado con biblioteca de la carpeta de trabajo.
-- Análisis musical con caché: BPM, tonalidad y Camelot.
-- Editor de pista con waveform coloreada, zoom, navegación y exportación.
-- Separador de stems:
-  - **Demucs**: 4 stems o vocal/instrumental.
-  - **MDXNet / audio-separator**: vocal/instrumental con modelos MDX compatibles.
-- Mixer de stems con mute, solo, volumen, presets y exportación de mezcla.
+- Spanish/English UI foundation with an in-app language selector.
+- Visual polish across the downloader, track editor, stem separator, and stem mixer.
+- Updated Windows installer and portable distribution documentation.
+- Release checklist expanded to validate language switching, Demucs, MDXNet, the editor, and the mixer before publishing.
 
-## Atajos de teclado
+## Main features
 
-Los atajos se ignoran mientras escribes en campos de texto o desplegables.
+- Download from YouTube and SoundCloud through `yt-dlp`.
+- Convert audio/video formats with FFmpeg/FFprobe.
+- Integrated player with a workspace-based library.
+- Music analysis with cache: BPM, key, and Camelot.
+- Track editor with colored waveform, zoom, navigation, volume, and export.
+- Stem separator:
+  - **Demucs**: 4 stems or vocal/instrumental.
+  - **MDXNet / audio-separator**: vocal/instrumental with compatible MDX models.
+- Stem mixer with mute, solo, volume, presets, send-to-editor, and mix export.
 
-| Atajo | Acción |
+## Keyboard shortcuts
+
+Shortcuts are ignored while typing in text fields or combo boxes.
+
+| Shortcut | Action |
 | --- | --- |
-| `Espacio` / `K` | Play/pausa del audio activo: editor, mixer de stems o reproductor integrado. |
-| `J` | Retroceder 5 segundos en el audio activo. |
-| `L` | Avanzar 10 segundos en el audio activo. |
-| `I` | Marcar inicio del recorte en el editor. |
-| `O` | Marcar final del recorte en el editor. |
-| `+` / `-` | Zoom del editor. |
-| `F` | Ajustar la onda completa en el editor. |
-| `Ctrl + ←` / `Ctrl + →` | Pista anterior / siguiente en el reproductor integrado. |
+| `Space` / `K` | Play/pause the active audio target: track editor, stem mixer, or integrated player. |
+| `J` | Seek 5 seconds backward in the active audio target. |
+| `L` | Seek 10 seconds forward in the active audio target. |
+| `I` | Set editor IN point. |
+| `O` | Set editor OUT point. |
+| `+` / `-` | Zoom the editor waveform. |
+| `F` | Fit the full waveform in the editor. |
+| `Ctrl + Left` / `Ctrl + Right` | Previous / next track in the integrated player. |
 
-## Uso responsable
+## Responsible use
 
-Usa esta herramienta solo con contenido propio, libre, con permiso o disponible legalmente para descarga. El usuario es responsable del uso de la aplicación y de respetar derechos de autor, licencias y condiciones de las plataformas.
+Use StemForge only with your own content, public-domain content, licensed content, or content you are legally allowed to download. The user is responsible for respecting copyright, licenses, and platform terms.
 
-La aplicación no está pensada para saltarse DRM ni restricciones técnicas de contenido protegido.
+StemForge is not intended to bypass DRM or technical protection measures.
 
-## Tres formas de usar la app
+## Three ways to use StemForge
 
-### 1. Ejecutar desde código fuente
+### 1. Run from source
 
-Recomendado para desarrolladores o usuarios avanzados.
+Recommended for developers and advanced users.
 
 Windows:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-python app.py
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
 ```
 
 macOS/Linux:
@@ -63,92 +70,86 @@ pip install -r requirements.txt
 python app.py
 ```
 
-FFmpeg debe estar instalado en el sistema o disponible en `bin/`.
+FFmpeg must be installed on the system or available in `bin/`.
 
-La instalacion anterior prepara solo la app principal. Para que tambien funcionen
-los separadores de stems desde codigo fuente en Windows, crea los entornos
-dedicados:
+The base environment only installs the main app, downloads, player, editor, and analysis features. To enable stem separation from source on Windows, create the dedicated environments:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
 ```
 
-Resumen de entornos:
+Environment summary:
 
 ```text
-.venv         -> app principal, descargas, reproductor, editor y analisis
-.venv_demucs  -> Demucs + PyTorch CPU
-.venv_mdx     -> MDXNet/audio-separator + onnxruntime CPU
+.venv         -> main app, downloads, player, editor, and analysis
+.venv_demucs  -> Demucs + PyTorch
+.venv_mdx     -> MDXNet/audio-separator + ONNX Runtime
 ```
 
-Si no creas `.venv_demucs`, Demucs aparecera como no disponible.
-Si no creas `.venv_mdx`, MDXNet aparecera como no disponible.
-Si no colocas modelos compatibles en `models/mdx/`, MDXNet no podra separar audio.
+If `.venv_demucs` does not exist, Demucs will show as unavailable.
+If `.venv_mdx` does not exist, MDXNet will show as unavailable.
+If no compatible models are placed in `models/mdx/`, MDXNet will not be able to separate audio.
 
-### 2. Crear portable
-
-Windows:
+### 2. Build a Windows portable folder
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build_portable.ps1
 ```
 
-Salida esperada:
+Expected output:
 
 ```text
 dist/StemForge_Portable/
 ```
 
-Esa carpeta completa puede comprimirse y moverse a otro PC. No saques el `.exe` fuera de la carpeta.
+Move or zip the full folder. Do not take the `.exe` out of the portable folder.
 
-macOS:
+macOS builds must be generated on macOS. See `docs/DISTRIBUTION.md`.
 
-Los builds de macOS deben generarse en macOS. Consulta `docs/DISTRIBUTION.md`.
+### 3. Download a release build
 
-### 3. Descargar instalador desde GitHub Releases
+For end users, the recommended option is to download the Windows installer or ZIP portable from **GitHub Releases**.
 
-Para usuarios finales, la forma más sencilla será descargar el instalador o ZIP portable desde la sección **GitHub Releases** del proyecto.
-
-Los instaladores, portables y builds grandes no deben subirse como archivos normales del repositorio. Van en Releases.
+Installers, portable builds, and other large build artifacts should be uploaded as GitHub Release assets, not committed as normal repository files.
 
 ## FFmpeg
 
-La app necesita FFmpeg/FFprobe para convertir audio/vídeo y preparar archivos.
+StemForge needs FFmpeg/FFprobe to convert audio/video and prepare files.
 
-En desarrollo puedes:
+For development, you can:
 
-- instalar FFmpeg en el sistema y tener `ffmpeg`/`ffprobe` en el PATH;
-- o colocar los binarios en `bin/`.
+- install FFmpeg on the system and keep `ffmpeg` / `ffprobe` in `PATH`; or
+- place the binaries in `bin/`.
 
-En Windows, para portable/instalador completo:
+For a complete Windows portable/installer build:
 
 ```text
 bin/ffmpeg.exe
 bin/ffprobe.exe
 ```
 
-Los binarios de FFmpeg no se incluyen en el repositorio fuente. Pueden incluirse en builds publicados en GitHub Releases si la licencia del build usado lo permite.
+FFmpeg binaries are not included in the source repository. They can be included in published builds if the license of the FFmpeg build allows redistribution.
 
 ## Demucs
 
-Demucs usa dependencias pesadas como PyTorch. Por eso se instala en un entorno separado:
+Demucs uses heavy dependencies such as PyTorch, so StemForge keeps it in a dedicated environment:
 
 ```text
 .venv_demucs/
 ```
 
-Este entorno no se sube al repositorio. Para portable Windows puede copiarse dentro de la carpeta portable.
+This environment is not committed to the repository. For a Windows portable build it can be copied into the portable folder by the release script.
 
-En Windows de desarrollo se puede crear con:
+On Windows, create it with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_demucs_windows.ps1
 ```
 
-El script usa `requirements-demucs.txt`.
+The script uses `requirements-demucs.txt`.
 
-Demucs sirve principalmente para:
+Demucs mainly produces:
 
 ```text
 vocals.wav
@@ -157,39 +158,39 @@ bass.wav
 other.wav
 ```
 
-y también puede usarse en modo vocal/instrumental.
+It can also be used in vocal/instrumental mode.
 
 ## MDXNet
 
-MDXNet usa `audio-separator` en un entorno separado:
+MDXNet uses `audio-separator` in a dedicated environment:
 
 ```text
 .venv_mdx/
 ```
 
-Los modelos se colocan en:
+Place compatible models in:
 
 ```text
 models/mdx/
 ```
 
-Ejemplo:
+Example:
 
 ```text
 models/mdx/MDX_Vocals.onnx
 ```
 
-Los modelos `.onnx`, `.pth`, `.ckpt` o `.safetensors` no se suben al repositorio porque pesan mucho y pueden tener licencias propias.
+Model files such as `.onnx`, `.pth`, `.ckpt`, and `.safetensors` are not committed because they are large and may have their own licenses.
 
-En Windows de desarrollo se puede crear con:
+On Windows, create the MDX environment with:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_mdx_windows.ps1
 ```
 
-El script usa `requirements-mdx.txt`.
+The script uses `requirements-mdx.txt`.
 
-MDXNet genera:
+MDXNet produces:
 
 ```text
 vocals.wav
@@ -198,13 +199,13 @@ instrumental.wav
 
 ## GPU
 
-La GPU es opcional.
+GPU acceleration is optional.
 
-- Demucs puede usar CUDA si PyTorch la detecta.
-- MDXNet puede usar GPU si `onnxruntime-gpu` expone `CUDAExecutionProvider`.
-- Si no hay GPU compatible, todo funciona en CPU, aunque será más lento.
+- Demucs can use CUDA if PyTorch detects it.
+- MDXNet can use GPU if `onnxruntime-gpu` exposes `CUDAExecutionProvider`.
+- Without a compatible GPU, StemForge works on CPU, but separation will be slower.
 
-## Documentación
+## Documentation
 
 - `docs/DISTRIBUTION.md`
 - `docs/MDX_FOUNDATION.md`
@@ -215,28 +216,28 @@ La GPU es opcional.
 - `requirements-demucs.txt`
 - `requirements-mdx.txt`
 
-## Autor / contacto
+## Author / contact
 
-- Desarrollador: `OtonH8ing-py`
-- Contacto: `adrianoton99@outlook.es`
+- Developer: `OtonH8ing-py`
+- Contact: `adrianoton99@outlook.es`
 - Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`
 
-## Licencia
+## License
 
-Este proyecto se publica bajo licencia MIT. Consulta `LICENSE`.
+This project is released under the MIT License. See `LICENSE`.
 
-## Instalador/portable completo para usuarios finales
+## Full installer / portable build for end users
 
-Para que el usuario final no tenga que instalar Python, FFmpeg, Demucs ni MDXNet manualmente, el desarrollador debe generar un portable completo y después empaquetarlo con Inno Setup.
+To make sure end users do not need to install Python, FFmpeg, Demucs, or MDXNet manually, the developer should generate a complete portable folder and then package it with Inno Setup.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare_full_windows_release.ps1
 ```
 
-El instalador debe crearse desde:
+The installer must be created from:
 
 ```text
 dist/StemForge_Portable/
 ```
 
-El `.exe` final se publica como asset en GitHub Releases, no como archivo normal del repositorio.
+The final `.exe` installer should be uploaded as a GitHub Release asset, not committed as a normal repository file.

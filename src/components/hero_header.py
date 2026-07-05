@@ -4,6 +4,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from ..config import APP_VERSION, APP_BASE_PATH, APP_NAME
+from ..i18n import t
 from ..theme import COLORS, FONTS, SIZES
 
 
@@ -28,7 +29,7 @@ class HeroHeader(ctk.CTkFrame):
 
         self.kicker = ctk.CTkLabel(
             self.left,
-            text="PORTABLE • LOCAL • AUDIO/VÍDEO",
+            text=t("hero.kicker"),
             font=("Arial", 11, "bold"),
             text_color=COLORS["accent"],
         )
@@ -50,7 +51,7 @@ class HeroHeader(ctk.CTkFrame):
 
         self.subtitle = ctk.CTkLabel(
             self.left,
-            text="Descarga, convierte, analiza, edita y reproduce audio en local.",
+            text=t("hero.subtitle"),
             font=FONTS["subtitle"],
             text_color=COLORS["muted"],
         )

@@ -1,6 +1,7 @@
 import customtkinter as ctk
 
 from ..theme import COLORS, FONTS, SIZES
+from ..i18n import t
 from .icon_loader import IconStore
 from ..app_logger import log_to_file
 
@@ -33,7 +34,7 @@ class CollapsibleLog(ctk.CTkFrame):
 
         self.title = ctk.CTkLabel(
             self.header,
-            text="Registro",
+            text=t("log.title"),
             font=FONTS["section"],
             text_color=COLORS["text"],
         )
@@ -41,7 +42,7 @@ class CollapsibleLog(ctk.CTkFrame):
 
         self.toggle_button = ctk.CTkButton(
             self.header,
-            text="Mostrar ▼",
+            text=t("common.show"),
             command=self.toggle,
             width=115,
             height=34,
@@ -55,7 +56,7 @@ class CollapsibleLog(ctk.CTkFrame):
 
         self.clear_button = ctk.CTkButton(
             self.header,
-            text="Limpiar",
+            text=t("log.clear"),
             command=self.clear,
             width=95,
             height=34,
@@ -84,11 +85,11 @@ class CollapsibleLog(ctk.CTkFrame):
     def toggle(self):
         if self.is_open:
             self.body.pack_forget()
-            self.toggle_button.configure(text="Mostrar ▼")
+            self.toggle_button.configure(text=t("common.show"))
             self.is_open = False
         else:
             self.body.pack(fill="x")
-            self.toggle_button.configure(text="Ocultar ▲")
+            self.toggle_button.configure(text=t("common.hide"))
             self.is_open = True
 
     def write(self, text: str):

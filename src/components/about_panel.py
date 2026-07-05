@@ -1,10 +1,13 @@
 from pathlib import Path
+from tkinter import messagebox
 
 import customtkinter as ctk
 from PIL import Image
 
 from ..config import APP_NAME, APP_TAGLINE, APP_VERSION, APP_BASE_PATH
 from ..config import APP_AUTHOR, APP_CONTACT, APP_COPYRIGHT
+from ..i18n import get_language, set_language as set_app_language, t
+from ..settings import set_language as save_language
 from ..theme import COLORS, FONTS, SIZES
 from .icon_loader import IconStore
 
@@ -38,7 +41,7 @@ class AboutPanel(ctk.CTkFrame):
 
         self.title = ctk.CTkLabel(
             self.header,
-            text="Acerca de la app",
+            text=t("app.about.title"),
             font=FONTS["section"],
             text_color=COLORS["text"],
         )
@@ -46,7 +49,7 @@ class AboutPanel(ctk.CTkFrame):
 
         self.toggle_button = ctk.CTkButton(
             self.header,
-            text="Mostrar ▼",
+            text=t("app.about.show"),
             command=self.toggle,
             width=115,
             height=34,
@@ -98,13 +101,12 @@ class AboutPanel(ctk.CTkFrame):
         self.note_label = ctk.CTkLabel(
             self.body,
             text=(
-                "Herramienta local para contenido propio, libre, con permiso "
-                "o disponible legalmente para descarga. El usuario es responsable del uso."
-                f"\n\n{APP_NAME}"
-                f"\n{APP_TAGLINE}"
-                f"\nDesarrollado por {APP_AUTHOR}"
-                f"\nContacto: {APP_CONTACT}"
-                f"\n{APP_COPYRIGHT}"
+                t("app.about.legal_note")
+                + f"\n\n{APP_NAME}"
+                + f"\n{APP_TAGLINE}"
+                + f"\n{t('app.about.developed_by', author=APP_AUTHOR)}"
+                + f"\n{t('app.about.contact', contact=APP_CONTACT)}"
+                + f"\n{APP_COPYRIGHT}"
             ),
             font=FONTS["small"],
             text_color=COLORS["muted"],
@@ -113,17 +115,57 @@ class AboutPanel(ctk.CTkFrame):
         )
         self.note_label.pack(pady=(0, 18))
 
+        self.language_row = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.language_row.pack(pady=(0, 18))
+
+        ctk.CTkLabel(
+            self.language_row,
+            text=t("app.language.label"),
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        ).pack(side="left", padx=(0, 10))
+
+        self.language_values = {
+            t("app.language.spanish"): "es",
+            t("app.language.english"): "en",
+        }
+        current_label = next(
+            (label for label, code in self.language_values.items() if code == get_language()),
+            t("app.language.spanish"),
+        )
+        self.language_var = ctk.StringVar(value=current_label)
+        self.language_menu = ctk.CTkOptionMenu(
+            self.language_row,
+            values=list(self.language_values.keys()),
+            variable=self.language_var,
+            command=self.on_language_change,
+            width=150,
+            height=30,
+            fg_color=COLORS["card_2"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            text_color=COLORS["text"],
+            font=FONTS["small"],
+        )
+        self.language_menu.pack(side="left")
+
         if start_open:
             self.body.pack(fill="x", padx=18)
-            self.toggle_button.configure(text="Ocultar ▲")
+            self.toggle_button.configure(text=t("app.about.hide"))
             self.is_open = True
+
+    def on_language_change(self, label: str):
+        language = self.language_values.get(label, "es")
+        save_language(language)
+        set_app_language(language)
+        messagebox.showinfo(t("app.language.restart_title"), t("app.language.restart_message"))
 
     def toggle(self):
         if self.is_open:
             self.body.pack_forget()
-            self.toggle_button.configure(text="Mostrar ▼")
+            self.toggle_button.configure(text=t("app.about.show"))
             self.is_open = False
         else:
             self.body.pack(fill="x", padx=18)
-            self.toggle_button.configure(text="Ocultar ▲")
+            self.toggle_button.configure(text=t("app.about.hide"))
             self.is_open = True
