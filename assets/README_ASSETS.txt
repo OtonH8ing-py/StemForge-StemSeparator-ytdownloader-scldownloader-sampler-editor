@@ -9,4 +9,5 @@ branding/stemforge_logo_mark_source.png -> clean source mark
 branding/stemforge_wordmark_source.png  -> horizontal wordmark source
 logo.png                                -> compatibility alias for the full logo
 icons/                                  -> UI icons
+screenshots/                            -> README / GitHub preview screenshots
 ```

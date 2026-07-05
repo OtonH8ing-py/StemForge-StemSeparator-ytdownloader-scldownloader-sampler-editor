@@ -25,6 +25,26 @@ Version: `1.1.0`
   - **MDXNet / audio-separator**: vocal/instrumental with compatible MDX models.
 - Stem mixer with mute, solo, volume, presets, send-to-editor, and mix export.
 
+## Screenshots
+
+### Full app overview
+
+![StemForge full app overview](assets/screenshots/overview.png)
+
+### Core workflow
+
+| Download and convert | Music analysis |
+| --- | --- |
+| ![StemForge downloader](assets/screenshots/downloader.png) | ![StemForge music analysis](assets/screenshots/music-analysis.png) |
+
+| Track editor | Stem separator setup |
+| --- | --- |
+| ![StemForge track editor](assets/screenshots/track-editor.png) | ![StemForge stem separator setup](assets/screenshots/stem-separator-settings.png) |
+
+| Stem mixer | Branding / about |
+| --- | --- |
+| ![StemForge stem mixer](assets/screenshots/stem-mixer.png) | ![StemForge about and branding](assets/screenshots/about-branding.png) |
+
 ## Keyboard shortcuts
 
 Shortcuts are ignored while typing in text fields or combo boxes.
@@ -109,7 +129,7 @@ macOS builds must be generated on macOS. See `docs/DISTRIBUTION.md`.
 
 ### 3. Download a release build
 
-For end users, the recommended option is to download the Windows installer or ZIP portable from **GitHub Releases**.
+For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.1.0)**.
 
 Installers, portable builds, and other large build artifacts should be uploaded as GitHub Release assets, not committed as normal repository files.
 

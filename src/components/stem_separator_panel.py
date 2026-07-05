@@ -560,22 +560,22 @@ class StemSeparatorPanel(ctk.CTkFrame):
         if hasattr(self, "mdx_gpu_check"):
             if self.mdx_gpu_available is None:
                 self.mdx_gpu_var.set(False)
-                self.mdx_gpu_check.configure(state="disabled", text="GPU conversion (comprobando...)")
+                self.mdx_gpu_check.configure(state="disabled", text=t("stems.gpu_checking"))
             elif self.mdx_gpu_available:
-                self.mdx_gpu_check.configure(state="normal", text="GPU conversion")
+                self.mdx_gpu_check.configure(state="normal", text=t("stems.gpu_conversion"))
             else:
                 self.mdx_gpu_var.set(False)
-                self.mdx_gpu_check.configure(state="disabled", text="GPU conversion (no disponible)")
+                self.mdx_gpu_check.configure(state="disabled", text=t("stems.gpu_unavailable"))
 
         if hasattr(self, "demucs_gpu_check"):
             if self.demucs_gpu_available is None:
                 self.demucs_gpu_var.set(False)
-                self.demucs_gpu_check.configure(state="disabled", text="GPU conversion (comprobando...)")
+                self.demucs_gpu_check.configure(state="disabled", text=t("stems.gpu_checking"))
             elif self.demucs_gpu_available:
-                self.demucs_gpu_check.configure(state="normal", text="GPU conversion")
+                self.demucs_gpu_check.configure(state="normal", text=t("stems.gpu_conversion"))
             else:
                 self.demucs_gpu_var.set(False)
-                self.demucs_gpu_check.configure(state="disabled", text="GPU conversion (no disponible)")
+                self.demucs_gpu_check.configure(state="disabled", text=t("stems.gpu_unavailable"))
 
     def _probe_gpu_status_async(self):
         if self.gpu_status_running:
@@ -752,7 +752,7 @@ class StemSeparatorPanel(ctk.CTkFrame):
             installed = "instalado" if model.installed else "pendiente"
         extra = ""
         if model.backend == "mdx":
-            extra = "\n" + (self.mdx_status_cache or "MDXNet: comprobando en segundo plano...")
+            extra = "\n" + (self.mdx_status_cache or t("stems.checking_background", label="MDXNet"))
             if self.mdx_status_cache is None:
                 self._start_mdx_status_probe()
         self.model_info_label.configure(
@@ -922,8 +922,8 @@ class StemSeparatorPanel(ctk.CTkFrame):
         model = self.model_map.get(self.model_var.get())
         backend = getattr(model, "backend", "demucs") if model else "demucs"
         label = "MDX" if backend == "mdx" else "Demucs"
-        self.demucs_status_label.configure(text=f"{label}: comprobando...")
-        self.demucs_check_button.configure(state="disabled", text="Comprobando...")
+        self.demucs_status_label.configure(text=t("stems.checking_background", label=label))
+        self.demucs_check_button.configure(state="disabled", text=t("stems.checking"))
         threading.Thread(target=self._check_backend_status_worker, args=(backend,), daemon=True).start()
 
     def _check_backend_status_worker(self, backend: str):
