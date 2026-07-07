@@ -1,6 +1,6 @@
 # StemForge Distribution
 
-Version: `1.2.0`
+Version: `1.2.1`
 
 This document describes the recommended public distribution flow for StemForge.
 
@@ -70,7 +70,7 @@ The complete folder can be zipped and moved to another Windows PC. Do not move `
 Expected output:
 
 ```text
-installer_output/StemForge_Setup_v1.2.0.exe
+installer_output/StemForge_Setup_v1.2.1.exe
 ```
 
 The installer should include the portable app, FFmpeg, the dedicated stem environments, and compatible MDX models when those files exist in the portable folder.
@@ -105,3 +105,7 @@ Also avoid committing generated stems, temporary files, local caches, or local l
 
 
 For the live BPM/key preview in the editor, the bundled FFmpeg build must include the `rubberband` and `azmq` filters.
+
+### v1.2.1 packaging hotfix
+
+This release improves portable/installer stability, includes language JSON files in PyInstaller builds, prevents accidental multiple GUI instances and avoids loading GUI resources in analyzer worker processes.

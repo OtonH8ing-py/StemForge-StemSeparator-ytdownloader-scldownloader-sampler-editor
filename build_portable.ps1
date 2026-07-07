@@ -62,9 +62,14 @@ Assert-File "bin\ffmpeg.exe" "Falta bin\ffmpeg.exe. El instalador completo debe 
 Assert-File "bin\ffprobe.exe" "Falta bin\ffprobe.exe. El instalador completo debe incluir FFprobe."
 
 Write-Host "Comprobando filtros FFmpeg para editor realtime..." -ForegroundColor Cyan
-$FfmpegFilters = & "bin\ffmpeg.exe" -hide_banner -filters 2>&1
-if (($FfmpegFilters -notmatch "rubberband") -or ($FfmpegFilters -notmatch "azmq")) {
-    throw "El FFmpeg incluido debe traer filtros rubberband y azmq para el preview realtime BPM/key del editor."
+$FfmpegFilters = (& "bin\ffmpeg.exe" -hide_banner -filters 2>&1) -join "`n"
+$HasRubberband = $FfmpegFilters -match "(?m)^\s*\S+\s+rubberband\s+"
+$HasAzmq = $FfmpegFilters -match "(?m)^\s*\S+\s+azmq\s+"
+if (-not $HasRubberband -or -not $HasAzmq) {
+    $MissingFilters = @()
+    if (-not $HasRubberband) { $MissingFilters += "rubberband" }
+    if (-not $HasAzmq) { $MissingFilters += "azmq" }
+    throw "El FFmpeg incluido debe traer filtros para el preview realtime BPM/key del editor. Faltan: $($MissingFilters -join ', ')."
 }
 
 Assert-File ".venv_demucs\Scripts\python.exe" "Falta .venv_demucs. Ejecuta scripts\install_demucs_windows.ps1."
@@ -97,9 +102,14 @@ if (-not (Test-Path -LiteralPath $PyInstallerPython)) {
   --splash "assets\branding\stemforge_splash.png" `
   --add-data "assets;assets" `
   --add-data "models;models" `
+  --add-data "src\i18n\locales;src\i18n\locales" `
   --add-binary "bin\ffmpeg.exe;bin" `
   --add-binary "bin\ffprobe.exe;bin" `
+  --collect-data customtkinter `
   --hidden-import customtkinter `
+  --hidden-import tkinter.ttk `
+  --hidden-import _tkinter `
+  --hidden-import tkinter `
   --hidden-import pygame `
   --hidden-import PIL `
   --hidden-import numpy `
