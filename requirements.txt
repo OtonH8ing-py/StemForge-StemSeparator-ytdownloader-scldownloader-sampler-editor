@@ -8,3 +8,5 @@ scipy
 audioread
 pygame-ce
 pillow
+sounddevice
+pyzmq

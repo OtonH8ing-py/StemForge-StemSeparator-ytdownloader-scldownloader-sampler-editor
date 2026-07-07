@@ -96,6 +96,9 @@ if (-not (Test-Path -LiteralPath $PyInstallerPython)) {
   --hidden-import pygame `
   --hidden-import PIL `
   --hidden-import numpy `
+  --hidden-import sounddevice `
+  --hidden-import zmq `
+  --hidden-import zmq.backend.cython `
   app.py
 
 $AppDir = Join-Path "dist" "StemForge"
