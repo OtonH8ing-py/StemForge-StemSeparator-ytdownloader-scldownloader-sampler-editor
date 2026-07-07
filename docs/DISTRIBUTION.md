@@ -102,3 +102,6 @@ Also avoid committing generated stems, temporary files, local caches, or local l
 - Developer: `OtonH8ing-py`
 - Contact: `adrianoton99@outlook.es`
 - Copyright: `Copyright 2026 OtonH8ing-py. MIT License.`
+
+
+For the live BPM/key preview in the editor, the bundled FFmpeg build must include the `rubberband` and `azmq` filters.

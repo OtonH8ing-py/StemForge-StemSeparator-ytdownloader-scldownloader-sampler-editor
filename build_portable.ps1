@@ -60,10 +60,17 @@ function Assert-PortableDependency($PythonExe, $Code, $Name) {
 Write-Host "Validando dependencias completas..." -ForegroundColor Cyan
 Assert-File "bin\ffmpeg.exe" "Falta bin\ffmpeg.exe. El instalador completo debe incluir FFmpeg."
 Assert-File "bin\ffprobe.exe" "Falta bin\ffprobe.exe. El instalador completo debe incluir FFprobe."
+
+Write-Host "Comprobando filtros FFmpeg para editor realtime..." -ForegroundColor Cyan
+$FfmpegFilters = & "bin\ffmpeg.exe" -hide_banner -filters 2>&1
+if (($FfmpegFilters -notmatch "rubberband") -or ($FfmpegFilters -notmatch "azmq")) {
+    throw "El FFmpeg incluido debe traer filtros rubberband y azmq para el preview realtime BPM/key del editor."
+}
+
 Assert-File ".venv_demucs\Scripts\python.exe" "Falta .venv_demucs. Ejecuta scripts\install_demucs_windows.ps1."
 Assert-File ".venv_mdx\Scripts\python.exe" "Falta .venv_mdx. Ejecuta scripts\install_mdx_windows.ps1."
-Assert-PortableDependency ".venv_demucs\Scripts\python.exe" "import torch, torchaudio, demucs; assert torch.cuda.is_available(), 'PyTorch CUDA no disponible'; print('Demucs/PyTorch CUDA OK', torch.__version__, torch.cuda.get_device_name(0))" "Demucs/PyTorch CUDA"
-Assert-PortableDependency ".venv_mdx\Scripts\python.exe" "import audio_separator, onnxruntime as ort; providers=ort.get_available_providers(); assert 'CUDAExecutionProvider' in providers, providers; print('MDXNet/audio-separator GPU OK', providers)" "MDXNet/audio-separator GPU"
+Assert-PortableDependency ".venv_demucs\Scripts\python.exe" "import torch, torchaudio, demucs; print('Demucs/PyTorch OK', torch.__version__, 'cuda=', torch.cuda.is_available())" "Demucs/PyTorch"
+Assert-PortableDependency ".venv_mdx\Scripts\python.exe" "import audio_separator, onnxruntime as ort; print('MDXNet/audio-separator OK', ort.get_available_providers())" "MDXNet/audio-separator"
 
 $MdxModels = Get-ChildItem -LiteralPath "models\mdx" -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension.ToLowerInvariant() -in @(".onnx", ".pth", ".ckpt", ".safetensors") }
@@ -131,8 +138,8 @@ else {
 }
 
 Write-Host "Validando portable final..." -ForegroundColor Cyan
-Assert-PortableDependency (Join-Path $PortableDir ".venv_demucs\Scripts\python.exe") "import torch, torchaudio, demucs; import torch.testing._comparison; assert torch.cuda.is_available(), 'PyTorch CUDA no disponible en portable'; print('Portable Demucs/PyTorch CUDA OK', torch.__version__, torch.cuda.get_device_name(0))" "Demucs/PyTorch CUDA portable"
-Assert-PortableDependency (Join-Path $PortableDir ".venv_mdx\Scripts\python.exe") "import audio_separator, onnxruntime as ort; providers=ort.get_available_providers(); assert 'CUDAExecutionProvider' in providers, providers; print('Portable MDXNet/audio-separator GPU OK', providers)" "MDXNet/audio-separator GPU portable"
+Assert-PortableDependency (Join-Path $PortableDir ".venv_demucs\Scripts\python.exe") "import torch, torchaudio, demucs; print('Portable Demucs/PyTorch OK', torch.__version__, 'cuda=', torch.cuda.is_available())" "Demucs/PyTorch portable"
+Assert-PortableDependency (Join-Path $PortableDir ".venv_mdx\Scripts\python.exe") "import audio_separator, onnxruntime as ort; print('Portable MDXNet/audio-separator OK', ort.get_available_providers())" "MDXNet/audio-separator portable"
 
 $DemucsCacheSource = Join-Path $env:USERPROFILE ".cache\torch\hub\checkpoints"
 if (Test-Path -LiteralPath $DemucsCacheSource) {

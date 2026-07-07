@@ -100,6 +100,23 @@ def _atempo_chain(factor: float) -> list[str]:
     return parts
 
 
+
+@lru_cache(maxsize=16)
+def ffmpeg_has_filter(ffmpeg_executable: str, filter_name: str) -> bool:
+    try:
+        result = run_subprocess_hidden([ffmpeg_executable, "-hide_banner", "-filters"])
+        output = (result.stdout or "") + "\n" + (result.stderr or "")
+        return filter_name.lower() in output.lower()
+    except Exception:
+        return False
+
+
+@lru_cache(maxsize=4)
+def ffmpeg_has_realtime_editor_filters(ffmpeg_executable: str) -> bool:
+    # Live BPM/key preview needs FFmpeg rubberband plus azmq for runtime commands.
+    return ffmpeg_has_filter(ffmpeg_executable, "rubberband") and ffmpeg_has_filter(ffmpeg_executable, "azmq")
+
+
 def build_audio_filter(settings: AudioTransformSettings, ffmpeg_executable: str) -> str | None:
     if not settings.is_active():
         return None

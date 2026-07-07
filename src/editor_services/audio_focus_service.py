@@ -12,7 +12,7 @@ import pygame
 
 from ..app_logger import log_exception, log_to_file
 from ..config import get_ffmpeg_executable
-from .audio_transform_service import AudioTransformSettings, build_audio_filter
+from .audio_transform_service import AudioTransformSettings, build_audio_filter, ffmpeg_has_realtime_editor_filters
 
 try:
     import sounddevice as sd
@@ -279,9 +279,14 @@ class EditorAudioFocus:
 
     def _should_stream(self) -> bool:
         # Motor principal del editor 1.2: FFmpeg/Rubberband por streaming.
-        # Arranca incluso sin cambios BPM/key para que los ajustes posteriores
-        # entren como comandos vivos, sin migrar de pygame a otro motor.
-        return bool(sd is not None and zmq is not None)
+        # Requiere sounddevice + pyzmq + filtros FFmpeg rubberband y azmq.
+        # Si el FFmpeg incluido no trae esos filtros, se evita romper el audio
+        # y el editor cae al motor clásico.
+        return bool(
+            sd is not None
+            and zmq is not None
+            and ffmpeg_has_realtime_editor_filters(get_ffmpeg_executable())
+        )
 
     def _play_stream(self, seconds: float):
         if sd is None:

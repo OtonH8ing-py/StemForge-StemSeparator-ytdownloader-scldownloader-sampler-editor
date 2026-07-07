@@ -265,3 +265,6 @@ dist/StemForge_Portable/
 ```
 
 The final `.exe` installer should be uploaded as a GitHub Release asset, not committed as a normal repository file.
+
+
+For the live BPM/key preview in the editor, the bundled FFmpeg build must include the `rubberband` and `azmq` filters.
