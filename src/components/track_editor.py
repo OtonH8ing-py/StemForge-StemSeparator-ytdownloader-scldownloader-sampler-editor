@@ -169,6 +169,7 @@ class TrackEditor(SectionCard):
         self._selector_refresh_after_id = None
         self._viewport_redraw_after_id = None
         self._build_editor_ui()
+        self.after(900, self.audio_focus.prewarm_async)
         self.target_bpm_var.trace_add("write", self.on_transform_vars_changed)
         self.key_shift_var.trace_add("write", self.on_transform_vars_changed)
         self.canvas_layers = EditorCanvasLayers(self)

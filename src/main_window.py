@@ -72,6 +72,11 @@ class DownloaderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
+        try:
+            self.withdraw()
+        except Exception:
+            pass
+
         self.title(f"{APP_NAME} - {APP_TAGLINE} v{APP_VERSION}")
         self.geometry("1040x940")
         self.minsize(960, 800)
@@ -122,11 +127,7 @@ class DownloaderApp(ctk.CTk):
         self._transport_shortcut_target = "player"
 
         self._build_ui()
-        if self._language_selector_opened:
-            try:
-                self.deiconify()
-            except Exception:
-                pass
+        self.after(0, self.deiconify)
         self._bind_keyboard_shortcuts()
         self.after(80, self._maximize_window)
         self.after(700, self._show_welcome_if_needed)

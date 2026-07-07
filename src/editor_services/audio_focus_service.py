@@ -68,6 +68,7 @@ class EditorAudioFocus:
         self.streaming_active = False
         self.stream_finished = False
         self.stream_process: subprocess.Popen | None = None
+        self.stream_command: list[str] | None = None
         self.stream_thread: threading.Thread | None = None
         self.stream_stop = threading.Event()
         self.stream_started_at = 0.0
@@ -77,6 +78,42 @@ class EditorAudioFocus:
         self.stream_zmq_context = None
         self.stream_zmq_socket = None
         self._stream_lock = threading.RLock()
+        self._prewarm_started = False
+        self._realtime_backend_ready: bool | None = None
+
+    def prewarm_async(self):
+        """Prepara el backend realtime sin bloquear el primer Play del editor."""
+        if self._prewarm_started:
+            return
+        self._prewarm_started = True
+        threading.Thread(
+            target=self._prewarm_worker,
+            name="EditorRealtimePrewarm",
+            daemon=True,
+        ).start()
+
+    def _prewarm_worker(self):
+        try:
+            if sd is None or zmq is None:
+                self._realtime_backend_ready = False
+                return
+
+            started = time.perf_counter()
+            ready = ffmpeg_has_realtime_editor_filters(get_ffmpeg_executable())
+            if ready:
+                try:
+                    sd.query_devices()
+                except Exception:
+                    pass
+            self._realtime_backend_ready = bool(ready)
+            log_to_file(
+                "[EDITOR] realtime backend prewarm "
+                f"ready={self._realtime_backend_ready} "
+                f"elapsed={time.perf_counter() - started:.3f}s"
+            )
+        except Exception as e:
+            self._realtime_backend_ready = False
+            log_exception("[EDITOR] Error precalentando backend realtime", e)
 
     def _ensure_mixer(self):
         if not pygame.mixer.get_init():
@@ -282,11 +319,12 @@ class EditorAudioFocus:
         # Requiere sounddevice + pyzmq + filtros FFmpeg rubberband y azmq.
         # Si el FFmpeg incluido no trae esos filtros, se evita romper el audio
         # y el editor cae al motor clásico.
-        return bool(
-            sd is not None
-            and zmq is not None
-            and ffmpeg_has_realtime_editor_filters(get_ffmpeg_executable())
-        )
+        if sd is None or zmq is None:
+            return False
+        if self._realtime_backend_ready is None:
+            self.prewarm_async()
+            return False
+        return bool(self._realtime_backend_ready)
 
     def _play_stream(self, seconds: float):
         if sd is None:
@@ -312,7 +350,7 @@ class EditorAudioFocus:
             self.play_wall_time = time.perf_counter()
             self.stream_started_at = self.play_wall_time
 
-            command = self._build_stream_command(self.play_start_offset)
+            self.stream_command = self._build_stream_command(self.play_start_offset)
             log_to_file(
                 "[EDITOR] realtime preview start "
                 f"offset={self.play_start_offset:.3f} "
@@ -320,19 +358,6 @@ class EditorAudioFocus:
                 f"pitch={self.transform_settings.pitch_ratio:.6f}"
             )
 
-            startupinfo = None
-            if os.name == "nt":
-                startupinfo = subprocess.STARTUPINFO()
-                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-
-            self.stream_process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.DEVNULL,
-                startupinfo=startupinfo,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
             self.stream_thread = threading.Thread(
                 target=self._stream_loop,
                 args=(generation,),
@@ -440,9 +465,28 @@ class EditorAudioFocus:
 
     def _stream_loop(self, generation: int):
         stream = None
+        process = None
         try:
-            process = self.stream_process
-            if not process or not process.stdout:
+            command = self.stream_command
+            if not command:
+                self.stream_finished = True
+                return
+
+            startupinfo = None
+            if os.name == "nt":
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                startupinfo=startupinfo,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            self.stream_process = process
+            if not process.stdout:
                 self.stream_finished = True
                 return
 
@@ -454,6 +498,8 @@ class EditorAudioFocus:
                 latency="low",
             )
             stream.start()
+            self.play_wall_time = time.perf_counter()
+            self.stream_started_at = self.play_wall_time
             bytes_per_chunk = STREAM_CHUNK_FRAMES * STREAM_CHANNELS * 4
 
             while not self.stream_stop.is_set():
@@ -487,7 +533,7 @@ class EditorAudioFocus:
                 self.streaming_active = False
                 self.playing = False
             try:
-                process = self.stream_process
+                process = process or self.stream_process
                 if process and process.poll() is None:
                     process.terminate()
                     try:
@@ -525,6 +571,7 @@ class EditorAudioFocus:
         if thread and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=0.25)
         self.stream_process = None
+        self.stream_command = None
         self.stream_thread = None
         self.streaming_active = False
         self.stream_zmq_port = None

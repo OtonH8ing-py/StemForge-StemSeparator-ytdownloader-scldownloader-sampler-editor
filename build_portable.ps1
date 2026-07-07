@@ -92,6 +92,12 @@ if (-not (Test-Path -LiteralPath $PyInstallerPython)) {
     $PyInstallerPython = "python"
 }
 
+Write-Host "Generando splash de version..." -ForegroundColor Cyan
+& $PyInstallerPython .\scripts\generate_splash.py
+if ($LASTEXITCODE -ne 0) {
+    throw "No se pudo generar assets\branding\stemforge_splash.png"
+}
+
 & $PyInstallerPython -m PyInstaller `
   --noconfirm `
   --clean `
