@@ -4,14 +4,15 @@
 
 **Sampler - Downloader - Stem Separator - Audio Editor**
 
-Version: `1.1.0`
+Version: `1.2.0`
 
-## What's new in 1.1.0
+## What's new in 1.2.0
 
-- Spanish/English UI foundation with an in-app language selector.
-- Visual polish across the downloader, track editor, stem separator, and stem mixer.
-- Updated Windows installer and portable distribution documentation.
-- Release checklist expanded to validate language switching, Demucs, MDXNet, the editor, and the mixer before publishing.
+- Live BPM and key controls in the track editor.
+- Real-time BPM/key preview while playback is running, powered by FFmpeg/Rubberband streaming.
+- Musical key display with semitone shift and Camelot reference.
+- Exported cuts keep the selected BPM/key processing.
+- Release checklist updated for the new editor audio workflow.
 
 ## Main features
 
@@ -19,7 +20,7 @@ Version: `1.1.0`
 - Convert audio/video formats with FFmpeg/FFprobe.
 - Integrated player with a workspace-based library.
 - Music analysis with cache: BPM, key, and Camelot.
-- Track editor with colored waveform, zoom, navigation, volume, and export.
+- Track editor with colored waveform, zoom, navigation, volume, live BPM/key processing, and export.
 - Stem separator:
   - **Demucs**: 4 stems or vocal/instrumental.
   - **MDXNet / audio-separator**: vocal/instrumental with compatible MDX models.
@@ -132,7 +133,7 @@ macOS builds must be generated on macOS. See `docs/DISTRIBUTION.md`.
 
 ### 3. Download a release build
 
-For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.1.0)**.
+For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.2.0)**.
 
 Installers, portable builds, and other large build artifacts should be uploaded as GitHub Release assets, not committed as normal repository files.
 
@@ -264,3 +265,6 @@ dist/StemForge_Portable/
 ```
 
 The final `.exe` installer should be uploaded as a GitHub Release asset, not committed as a normal repository file.
+
+
+For the live BPM/key preview in the editor, the bundled FFmpeg build must include the `rubberband` and `azmq` filters.

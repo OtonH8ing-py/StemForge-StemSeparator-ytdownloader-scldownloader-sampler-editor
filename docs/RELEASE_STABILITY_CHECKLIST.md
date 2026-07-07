@@ -1,6 +1,6 @@
 # StemForge Release Stability Checklist
 
-Version: `1.1.0`
+Version: `1.2.0`
 
 Use this checklist before publishing a public build.
 
@@ -47,22 +47,25 @@ Do not commit:
 6. Run music analysis and confirm BPM, key, and Camelot.
 7. Open the track editor.
 8. Test zoom, fit, cursor-centered zoom, pan, follow playback, and volume.
-9. Export an audio cut.
-10. Check Demucs availability.
-11. Check MDXNet availability.
-12. Separate with `Demucs htdemucs (4 stems)`.
-13. Separate in vocal/instrumental mode.
-14. Separate with MDXNet vocal/instrumental mode.
-15. Cancel a running separation.
-16. Load existing stems from `Demucs/` and `MDXNet/`.
-17. Test mixer play, pause, stop, seek, mute, solo, and volume.
-18. Test mixer presets.
-19. Export a mix.
-20. Create the portable folder.
-21. Run the portable app from a clean folder.
-22. Create the installer.
-23. Install on a clean Windows machine.
-24. Confirm that no local absolute paths are required.
+9. Change editor BPM during playback and confirm audio updates without restarting the editor.
+10. Change editor key during playback and confirm pitch updates without changing tempo.
+11. Reset BPM/key and confirm the editor returns to the original values.
+12. Export an audio cut with BPM/key changes and verify the output file.
+13. Check Demucs availability.
+14. Check MDXNet availability.
+15. Separate with `Demucs htdemucs (4 stems)`.
+16. Separate in vocal/instrumental mode.
+17. Separate with MDXNet vocal/instrumental mode.
+18. Cancel a running separation.
+19. Load existing stems from `Demucs/` and `MDXNet/`.
+20. Test mixer play, pause, stop, seek, mute, solo, and volume.
+21. Test mixer presets.
+22. Export a mix.
+23. Create the portable folder.
+24. Run the portable app from a clean folder.
+25. Create the installer.
+26. Install on a clean Windows machine.
+27. Confirm that no local absolute paths are required.
 
 ## Release rule
 

@@ -23,12 +23,14 @@ from ..utils import ensure_dir, format_time
 from ..app_logger import log_to_file, log_exception, run_subprocess_hidden
 from ..perf_logger import now_perf, perf_log
 from ..editor_services.export_service import EXPORT_FORMATS, get_export_settings as service_get_export_settings, get_unique_path as service_get_unique_path, build_cut_output_path
+from ..editor_services.audio_transform_service import build_transform_settings, build_audio_filter, add_suffix_to_path
 from ..editor_services.audio_focus_service import EditorAudioFocus
+from ..editor_services.music_key_service import camelot_from_shift, display_key_from_shift, parse_key_name
 from ..editor_services.canvas_layers import EditorCanvasLayers
 from ..editor_services.editor_load_service import EditorLoadService, EditorLoadResult
 from ..editor_services.editor_load_service import EDITOR_COLORED_WAVEFORM_BARS
 from ..editor_services.colored_waveform_service import COLORED_WAVEFORM_VERSION, build_colored_waveform_values
-from ..app_cache import save_colored_waveform_cache
+from ..app_cache import get_cached_analysis, save_colored_waveform_cache
 from ..theme import COLORS, FONTS
 from .section_card import SectionCard
 from .icon_loader import IconStore
@@ -91,6 +93,14 @@ class TrackEditor(SectionCard):
         self.is_loading = False
         self.loading_file = None
         self.editor_volume_var = ctk.DoubleVar(value=80)
+        self.source_bpm_var = tk.StringVar(value="")
+        self.target_bpm_var = tk.StringVar(value="")
+        self.key_shift_var = tk.StringVar(value="0")
+        self.original_bpm = None
+        self.original_key_name = None
+        self.original_camelot = None
+        self.original_musical_key = None
+        self._transform_update_after_id = None
 
         self.export_formats = list(EXPORT_FORMATS)
         self.export_format_var = ctk.StringVar(value=display_export_format("FLAC sin pérdida"))
@@ -159,6 +169,8 @@ class TrackEditor(SectionCard):
         self._selector_refresh_after_id = None
         self._viewport_redraw_after_id = None
         self._build_editor_ui()
+        self.target_bpm_var.trace_add("write", self.on_transform_vars_changed)
+        self.key_shift_var.trace_add("write", self.on_transform_vars_changed)
         self.canvas_layers = EditorCanvasLayers(self)
 
     def log(self, text: str):
@@ -514,6 +526,43 @@ class TrackEditor(SectionCard):
         )
         self.editor_volume_label.pack(side="left")
 
+        self.transform_bar = ctk.CTkFrame(self.editor_box, fg_color="transparent")
+        self.transform_bar.pack(anchor="center", pady=(0, 10))
+
+        self.bpm_stepper = self._build_stepper_control(
+            self.transform_bar,
+            label=t("editor.live_bpm"),
+            variable=self.target_bpm_var,
+            minus_command=lambda: self.step_bpm(-1),
+            plus_command=lambda: self.step_bpm(1),
+            reset_command=self.reset_bpm_transform,
+            width=82,
+        )
+        self.bpm_stepper.pack(side="left", padx=(0, 16))
+
+        self.key_stepper = self._build_stepper_control(
+            self.transform_bar,
+            label=t("editor.live_key"),
+            variable=self.key_shift_var,
+            minus_command=lambda: self.step_key(-1),
+            plus_command=lambda: self.step_key(1),
+            reset_command=self.reset_key_transform,
+            width=74,
+            display_getter=self.get_key_display_text,
+        )
+        self.key_stepper.pack(side="left")
+
+        self.transform_meta_label = ctk.CTkLabel(
+            self.editor_box,
+            text="",
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+            anchor="center",
+            justify="center",
+        )
+        self.transform_meta_label.pack(anchor="center", pady=(0, 10))
+        self.refresh_key_display()
+
         # Zona inferior compacta: controles laterales y textos centrados en una sola franja.
         self.editor_lower_grid = ctk.CTkFrame(self.editor_box, fg_color="transparent")
         self.editor_lower_grid.pack(fill="x", padx=14, pady=(8, 10))
@@ -677,6 +726,242 @@ class TrackEditor(SectionCard):
 
         self.update_export_folder_label()
         self.draw_editor_bar()
+
+    def _build_plain_transform_entry(self, parent, label: str, variable: tk.StringVar, width: int):
+        wrap = ctk.CTkFrame(parent, fg_color="transparent")
+        ctk.CTkLabel(
+            wrap,
+            text=label,
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        ).pack(anchor="center", pady=(0, 3))
+        ctk.CTkEntry(
+            wrap,
+            textvariable=variable,
+            width=width,
+            height=30,
+            fg_color=COLORS["input"],
+            border_color=COLORS["border"],
+            text_color=COLORS["text"],
+            justify="center",
+            font=FONTS["body"],
+        ).pack(anchor="center")
+        return wrap
+
+    def _build_stepper_control(
+        self,
+        parent,
+        label: str,
+        variable: tk.StringVar,
+        minus_command,
+        plus_command,
+        reset_command,
+        width: int,
+        display_getter=None,
+    ):
+        wrap = ctk.CTkFrame(parent, fg_color="transparent")
+        title_label = ctk.CTkLabel(
+            wrap,
+            text=label,
+            font=FONTS["small"],
+            text_color=COLORS["muted"],
+        )
+        title_label.pack(anchor="center", pady=(0, 3))
+
+        row = ctk.CTkFrame(wrap, fg_color="transparent")
+        row.pack(anchor="center")
+
+        ctk.CTkButton(
+            row,
+            text="-",
+            command=minus_command,
+            width=30,
+            height=30,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["button"],
+        ).pack(side="left", padx=(0, 4))
+
+        if display_getter:
+            value_widget = ctk.CTkLabel(
+                row,
+                text=display_getter(),
+                width=width,
+                height=30,
+                fg_color=COLORS["input"],
+                text_color=COLORS["text"],
+                corner_radius=10,
+                font=FONTS["button"],
+                anchor="center",
+            )
+            value_widget.pack(side="left")
+            wrap._value_label = value_widget
+        else:
+            entry = ctk.CTkEntry(
+                row,
+                textvariable=variable,
+                width=width,
+                height=30,
+                fg_color=COLORS["input"],
+                border_color=COLORS["border"],
+                text_color=COLORS["text"],
+                justify="center",
+                font=FONTS["body"],
+            )
+            entry.pack(side="left")
+            wrap._value_label = None
+
+        ctk.CTkButton(
+            row,
+            text="+",
+            command=plus_command,
+            width=30,
+            height=30,
+            fg_color=COLORS["card_2"],
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            corner_radius=10,
+            font=FONTS["button"],
+        ).pack(side="left", padx=(4, 0))
+
+        ctk.CTkButton(
+            wrap,
+            text=t("editor.transform_reset"),
+            command=reset_command,
+            width=70,
+            height=24,
+            fg_color="transparent",
+            hover_color=COLORS["card_hover"],
+            text_color=COLORS["muted"],
+            corner_radius=8,
+            font=FONTS["small"],
+        ).pack(anchor="center", pady=(3, 0))
+
+        return wrap
+
+    def reset_audio_transform(self):
+        self.reset_bpm_transform(update_status=False)
+        self.reset_key_transform(update_status=False)
+        self.apply_audio_transform_live()
+        self.status_label.configure(text=t("editor.transform_reset_done"))
+
+    def reset_bpm_transform(self, update_status: bool = True):
+        bpm = self.source_bpm_var.get().strip()
+        self.target_bpm_var.set(bpm)
+        self.apply_audio_transform_live()
+        if update_status:
+            self.status_label.configure(text=t("editor.transform_bpm_reset_done"))
+
+    def reset_key_transform(self, update_status: bool = True):
+        self.key_shift_var.set("0")
+        self.apply_audio_transform_live()
+        self.refresh_key_display()
+        if update_status:
+            self.status_label.configure(text=t("editor.transform_key_reset_done"))
+
+    def sync_transform_from_analysis(self, file_path: str):
+        self.original_bpm = None
+        self.original_key_name = None
+        self.original_camelot = None
+        self.original_musical_key = None
+        self.source_bpm_var.set("")
+        self.target_bpm_var.set("")
+        self.key_shift_var.set("0")
+        try:
+            cached = get_cached_analysis(file_path)
+            if not cached:
+                self.refresh_key_display()
+                return
+            bpm, key_name, camelot = cached
+            bpm_value = self._safe_float(str(bpm))
+            if bpm_value:
+                text = f"{bpm_value:g}"
+                self.original_bpm = bpm_value
+                self.source_bpm_var.set(text)
+                self.target_bpm_var.set(text)
+            self.original_key_name = key_name
+            self.original_camelot = camelot
+            self.original_musical_key = parse_key_name(key_name)
+            self.apply_audio_transform_live()
+            self.refresh_key_display()
+        except Exception:
+            self.refresh_key_display()
+
+    def step_bpm(self, delta: int):
+        current = self._safe_float(self.target_bpm_var.get())
+        base = self._safe_float(self.source_bpm_var.get())
+        if current is None:
+            current = base or 120.0
+        if base is None:
+            self.source_bpm_var.set(f"{current:g}")
+            self.original_bpm = current
+        current = max(20.0, min(320.0, current + delta))
+        self.target_bpm_var.set(f"{current:g}")
+        self.apply_audio_transform_live()
+
+    def step_key(self, delta: int):
+        current = self._safe_float(self.key_shift_var.get()) or 0.0
+        current = max(-24.0, min(24.0, current + delta))
+        self.key_shift_var.set(f"{current:g}")
+        self.apply_audio_transform_live()
+        self.refresh_key_display()
+
+    def on_transform_vars_changed(self, *_args):
+        try:
+            if self._transform_update_after_id:
+                self.after_cancel(self._transform_update_after_id)
+        except Exception:
+            pass
+        self._transform_update_after_id = self.after(220, self.apply_audio_transform_live)
+        self.refresh_key_display()
+
+    def apply_audio_transform_live(self):
+        self._transform_update_after_id = None
+        try:
+            if not self.source_bpm_var.get().strip() and self.target_bpm_var.get().strip():
+                self.source_bpm_var.set(self.target_bpm_var.get().strip())
+            settings = build_transform_settings(
+                self.source_bpm_var.get(),
+                self.target_bpm_var.get(),
+                self.key_shift_var.get(),
+            )
+            self.audio_focus.set_transform(settings)
+        except Exception as e:
+            self.status_label.configure(text=t("editor.transform_invalid", message=str(e)))
+
+    def get_key_shift_value(self) -> float:
+        return self._safe_float(self.key_shift_var.get()) or 0.0
+
+    def get_key_display_text(self) -> str:
+        return display_key_from_shift(self.original_musical_key, self.get_key_shift_value())
+
+    def get_key_meta_text(self) -> str:
+        shift = self.get_key_shift_value()
+        camelot = camelot_from_shift(self.original_musical_key, shift)
+        shift_text = f"{int(round(shift)):+d} st" if abs(shift) >= 0.5 else "0 st"
+        if camelot and camelot != "--":
+            return f"{camelot}  |  {shift_text}"
+        return shift_text
+
+    def refresh_key_display(self):
+        try:
+            value_label = getattr(self.key_stepper, "_value_label", None)
+            if value_label:
+                value_label.configure(text=self.get_key_display_text())
+            if hasattr(self, "transform_meta_label"):
+                self.transform_meta_label.configure(text=t("editor.key_meta", meta=self.get_key_meta_text()))
+        except Exception:
+            pass
+
+    @staticmethod
+    def _safe_float(value: str) -> float | None:
+        try:
+            text = str(value or "").strip().replace(",", ".")
+            return float(text) if text else None
+        except Exception:
+            return None
 
     def on_editor_volume_change(self, value):
         volume = max(0.0, min(100.0, float(value or 0.0)))
@@ -989,6 +1274,7 @@ class TrackEditor(SectionCard):
             pass
 
         self.enable_controls()
+        self.sync_transform_from_analysis(result.file_path)
         self.schedule_refresh_track_selector()
         self.update_selection_label()
         draw_start = time.perf_counter()
@@ -1801,7 +2087,7 @@ class TrackEditor(SectionCard):
             return
 
         self.stop_editor_audio(reset_position=False)
-        self.export_button.configure(state="disabled", text="Exportando...")
+        self.export_button.configure(state="disabled", text=t("editor.exporting"))
         self.status_label.configure(
             text=t("editor.exporting_ffmpeg", format=self.export_format_var.get())
         )
@@ -1814,6 +2100,11 @@ class TrackEditor(SectionCard):
             input_path = self.original_file
             folder = self.get_effective_export_folder()
             selected_format = internal_export_format(self.export_format_var.get())
+            transform_settings = build_transform_settings(
+                self.source_bpm_var.get(),
+                self.target_bpm_var.get(),
+                self.key_shift_var.get(),
+            )
 
             output_path, ffmpeg_audio_args = build_cut_output_path(
                 input_path=input_path,
@@ -1822,6 +2113,8 @@ class TrackEditor(SectionCard):
                 end_time=self.end_time,
                 selected_format=selected_format,
             )
+            output_path = service_get_unique_path(add_suffix_to_path(output_path, transform_settings.filename_suffix()))
+            audio_filter = build_audio_filter(transform_settings, get_ffmpeg_executable())
 
             command = [
                 get_ffmpeg_executable(),
@@ -1835,16 +2128,18 @@ class TrackEditor(SectionCard):
                 "-i",
                 input_path,
                 "-vn",
-                *ffmpeg_audio_args,
-                output_path
             ]
+            if audio_filter:
+                command.extend(["-af", audio_filter])
+            command.extend([*ffmpeg_audio_args, output_path])
 
-            log_to_file(f"[EDITOR] exporting cut output={output_path}")
+            log_to_file(f"[EDITOR] exporting cut output={output_path} filter={audio_filter or 'none'}")
             result = run_subprocess_hidden(command)
             log_to_file(f"[EDITOR] export result returncode={result.returncode} exists={os.path.exists(output_path)} output={output_path}")
 
             if result.returncode != 0 or not os.path.exists(output_path):
-                self.after(0, lambda: self.export_failed("No se pudo exportar el recorte."))
+                error_text = (result.stderr or result.stdout or "").strip()
+                self.after(0, lambda m=error_text: self.export_failed(m or t("editor.export_failed_generic")))
                 return
 
             self.after(0, lambda: self.export_finished(output_path))

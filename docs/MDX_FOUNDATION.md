@@ -1,6 +1,6 @@
 # MDXNet Foundation
 
-Version: `1.1.0`
+Version: `1.2.0`
 
 This document summarizes how StemForge integrates MDXNet-compatible vocal/instrumental separation.
 
