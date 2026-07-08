@@ -221,12 +221,20 @@ class TrackEditor(SectionCard):
             if desired_state is not None:
                 self.play_button.configure(state=desired_state)
             self.play_button.set_playing(playing, repaint_now=True)
+            try:
+                self.play_button.canvas.update_idletasks()
+            except Exception:
+                pass
         else:
             fallback = PAUSE_ICON if playing else PLAY_ICON
             kwargs = {"text": fallback}
             if desired_state is not None:
                 kwargs["state"] = desired_state
             self.play_button.configure(**kwargs)
+            try:
+                self.play_button.update_idletasks()
+            except Exception:
+                pass
 
     def _build_editor_ui(self):
         body = self.body
@@ -1678,10 +1686,6 @@ class TrackEditor(SectionCard):
 
             if self.is_playing:
                 self.update_current_position()
-                try:
-                    self.audio_focus.pause()
-                except Exception:
-                    pass
                 self.is_playing = False
                 self.is_paused = True
 
@@ -1694,6 +1698,7 @@ class TrackEditor(SectionCard):
 
                 self.set_editor_play_visual(False)
                 self.draw_editor_bar()
+                self.editor_transport_action_after_id = self.after(1, self._pause_editor_audio_after_visual)
                 return
 
             seconds = self.position if self.is_paused else (self.position if self.position else self.start_time)
