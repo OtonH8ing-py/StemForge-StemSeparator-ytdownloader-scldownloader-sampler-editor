@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from PIL import ImageTk
 
 from ..theme import COLORS
 from ..utils import format_time
 from .waveform_image_renderer import WAVEFORM_RENDER_VERSION, render_colored_waveform_image
+
+EDITOR_WAVEFORM_PHOTO_APPLY_SEMAPHORE = threading.Semaphore(1)
 
 
 def clamp(value: float, minimum: float, maximum: float) -> float:
@@ -32,10 +35,12 @@ class EditorCanvasLayers:
         self.owner = owner
         self._image_cache = {}
         self._image_refs = []
+        self._pending_render_keys = set()
 
     def clear_image_cache(self):
         self._image_cache.clear()
         self._image_refs.clear()
+        self._pending_render_keys.clear()
 
     def draw_empty(self):
         o = self.owner
@@ -212,8 +217,9 @@ class EditorCanvasLayers:
         )
         photo = self._image_cache.get(key)
         if photo is None:
-            image = render_colored_waveform_image(
-                values,
+            self._schedule_image_render(
+                key=key,
+                values=list(values),
                 width=width,
                 height=height,
                 duration=o.duration,
@@ -222,125 +228,93 @@ class EditorCanvasLayers:
                 selected=selected,
                 color_mode=getattr(o, "waveform_color_mode", "rgb"),
             )
-            photo = ImageTk.PhotoImage(image)
-            if len(self._image_cache) > 18:
-                self.clear_image_cache()
-            self._image_cache[key] = photo
-            self._image_refs.append(photo)
+            canvas.create_line(
+                x1,
+                o.bar_y,
+                x2,
+                o.bar_y,
+                fill=COLORS["accent"] if selected else COLORS["bar_bg"],
+                width=6,
+                capstyle=tk.ROUND,
+            )
+            return
         canvas.create_image(x1, o.wave_top, image=photo, anchor="nw")
         return
 
-        zoom_ratio = (o.duration / o.view_duration) if getattr(o, "view_duration", 0) else 1.0
-        source_len = len(values)
+    def _schedule_image_render(
+        self,
+        *,
+        key: tuple,
+        values: list[dict],
+        width: int,
+        height: int,
+        duration: float,
+        view_start: float,
+        view_duration: float,
+        selected: bool,
+        color_mode: str,
+    ):
+        if key in self._pending_render_keys:
+            return
+        if len(self._pending_render_keys) >= 2:
+            return
+        self._pending_render_keys.add(key)
+        threading.Thread(
+            target=self._render_image_worker,
+            args=(key, values, width, height, duration, view_start, view_duration, selected, color_mode),
+            daemon=True,
+        ).start()
 
-        if selected:
-            low_color = "#2f80ff"
-            mid_color = "#24f2a1"
-            high_color = "#ffd166"
-            shadow_color = "#133a5c"
-        else:
-            low_color = "#1d5cff"
-            mid_color = "#12b886"
-            high_color = "#f59f00"
-            shadow_color = "#273344"
-
-        mid_y = o.bar_y
-        max_h = (o.wave_bottom - o.wave_top) / 2
-        visible_width = max(1.0, x2 - x1)
-        point_step = 2.2 if zoom_ratio < 5 else 1.8 if zoom_ratio < 18 else 1.45
-        point_count = max(64, min(720, int(visible_width / point_step)))
-        step = visible_width / max(1, point_count - 1)
-
-        def sample_item(position: float) -> dict:
-            last_index = source_len - 1
-            if position <= 0:
-                return values[0]
-            if position >= last_index:
-                return values[last_index]
-            left_index = int(position)
-            right_index = min(last_index, left_index + 1)
-            amount = position - left_index
-            left = values[left_index]
-            right = values[right_index]
-            return {
-                "low": float(left.get("low", 0.0)) + (float(right.get("low", 0.0)) - float(left.get("low", 0.0))) * amount,
-                "mid": float(left.get("mid", 0.0)) + (float(right.get("mid", 0.0)) - float(left.get("mid", 0.0))) * amount,
-                "high": float(left.get("high", 0.0)) + (float(right.get("high", 0.0)) - float(left.get("high", 0.0))) * amount,
-                "peak": float(left.get("peak", 0.0)) + (float(right.get("peak", 0.0)) - float(left.get("peak", 0.0))) * amount,
-            }
-
-        samples = []
-        for i in range(point_count):
-            bx = x1 + i * step
-            seconds = o.x_to_time(bx)
-            source_position = ((seconds / o.duration) * (source_len - 1)) if o.duration else 0
-            item = sample_item(source_position)
-            samples.append({
-                "x": bx,
-                "low": max(0.0, min(1.0, float(item.get("low", 0.0)))),
-                "mid": max(0.0, min(1.0, float(item.get("mid", 0.0)))),
-                "high": max(0.0, min(1.0, float(item.get("high", 0.0)))),
-                "peak": max(0.02, min(1.0, float(item.get("peak", 0.0)))),
-            })
-
-        smoothed = []
-        for i, item in enumerate(samples):
-            prev_item = samples[max(0, i - 1)]
-            next_item = samples[min(len(samples) - 1, i + 1)]
-            smoothed.append({
-                "x": item["x"],
-                "low": item["low"] * 0.58 + prev_item["low"] * 0.21 + next_item["low"] * 0.21,
-                "mid": item["mid"] * 0.58 + prev_item["mid"] * 0.21 + next_item["mid"] * 0.21,
-                "high": item["high"] * 0.62 + prev_item["high"] * 0.19 + next_item["high"] * 0.19,
-                "peak": item["peak"] * 0.56 + prev_item["peak"] * 0.22 + next_item["peak"] * 0.22,
-            })
-
-        def draw_band(height_for_item, color: str, min_height: float = 1.0):
-            if len(smoothed) < 2:
-                return
-            upper = []
-            lower = []
-            for item in smoothed:
-                height = max(min_height, min(max_h, height_for_item(item)))
-                upper.extend([item["x"], mid_y - height])
-                lower[:0] = [item["x"], mid_y + height]
-            canvas.create_polygon(
-                *(upper + lower),
-                fill=color,
-                outline="",
-                smooth=True,
-                splinesteps=10,
+    def _render_image_worker(
+        self,
+        key: tuple,
+        values: list[dict],
+        width: int,
+        height: int,
+        duration: float,
+        view_start: float,
+        view_duration: float,
+        selected: bool,
+        color_mode: str,
+    ):
+        try:
+            image = render_colored_waveform_image(
+                values,
+                width=width,
+                height=height,
+                duration=duration,
+                view_start=view_start,
+                view_duration=view_duration,
+                selected=selected,
+                color_mode=color_mode,
             )
+            self.owner.after(0, lambda img=image, k=key: self._apply_rendered_image(k, img))
+        except Exception:
+            self._pending_render_keys.discard(key)
 
-        draw_band(
-            lambda item: max(
-                item["peak"] ** 0.78,
-                item["low"] * 0.82,
-                item["mid"] * 0.68,
-                item["high"] * 0.46,
-            ) * max_h,
-            shadow_color,
-            min_height=2.0,
-        )
-        draw_band(lambda item: (item["low"] ** 0.82) * max_h * 0.90, low_color, min_height=1.8)
-        draw_band(lambda item: (item["mid"] ** 0.88) * max_h * 0.68, mid_color, min_height=0.8)
-
-        high_threshold = 0.055 if zoom_ratio < 14 else 0.08
-        spark_step = max(1, int(3.2 / max(0.1, step)))
-        for index, item in enumerate(smoothed):
-            high = item["high"]
-            if high < high_threshold or index % spark_step:
-                continue
-            high_h = max(1.0, (high ** 0.88) * max_h * 0.42)
-            canvas.create_line(
-                item["x"],
-                mid_y - high_h,
-                item["x"],
-                mid_y + high_h,
-                fill=high_color,
-                width=1,
-                capstyle=tk.ROUND,
-            )
+    def _apply_rendered_image(self, key: tuple, image):
+        self._pending_render_keys.discard(key)
+        if not EDITOR_WAVEFORM_PHOTO_APPLY_SEMAPHORE.acquire(blocking=False):
+            try:
+                self.owner.after(80, lambda k=key, img=image: self._apply_rendered_image(k, img))
+            except Exception:
+                pass
+            return
+        if len(self._image_cache) > 18:
+            self.clear_image_cache()
+        try:
+            photo = ImageTk.PhotoImage(image)
+            self._image_cache[key] = photo
+            self._image_refs.append(photo)
+            try:
+                self.owner.draw_editor_bar()
+            except Exception:
+                pass
+        finally:
+            try:
+                self.owner.after(50, EDITOR_WAVEFORM_PHOTO_APPLY_SEMAPHORE.release)
+            except Exception:
+                EDITOR_WAVEFORM_PHOTO_APPLY_SEMAPHORE.release()
 
     def draw_handle(self, x: float, label: str):
         o = self.owner

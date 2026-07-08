@@ -4,15 +4,14 @@
 
 **Sampler - Downloader - Stem Separator - Audio Editor**
 
-Version: `1.2.1`
+Version: `1.2.2`
 
-## What's new in 1.2.1
+## What's new in 1.2.2
 
-- Live BPM and key controls in the track editor.
-- Real-time BPM/key preview while playback is running, powered by FFmpeg/Rubberband streaming.
-- Musical key display with semitone shift and Camelot reference.
-- Exported cuts keep the selected BPM/key processing.
-- Release checklist updated for the new editor audio workflow.
+- Stem mixer playback is no longer interrupted by editor-only waveform loading.
+- Main content now has a safer horizontal scroll path for narrow windows and laptop screens.
+- Startup/window sizing has been adjusted for smaller displays without redesigning the app.
+- Release documentation and installer metadata updated for the 1.2.2 maintenance build.
 
 ## Main features
 
@@ -133,7 +132,7 @@ macOS builds must be generated on macOS. See `docs/DISTRIBUTION.md`.
 
 ### 3. Download a release build
 
-For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.2.1)**.
+For end users, the recommended option is to download the Windows installer or ZIP portable from **[GitHub Releases](https://github.com/OtonH8ing-py/StemForge-StemSeparator-audio-downloader-sampler-editor/releases/tag/v1.2.2)**.
 
 Installers, portable builds, and other large build artifacts should be uploaded as GitHub Release assets, not committed as normal repository files.
 
@@ -269,6 +268,6 @@ The final `.exe` installer should be uploaded as a GitHub Release asset, not com
 
 For the live BPM/key preview in the editor, the bundled FFmpeg build must include the `rubberband` and `azmq` filters.
 
-### v1.2.1 packaging hotfix
+### v1.2.2 responsive/performance maintenance
 
-This release improves portable/installer stability, includes language JSON files in PyInstaller builds, prevents accidental multiple GUI instances and avoids loading GUI resources in analyzer worker processes.
+This release keeps the v1.2 editor workflow and improves desktop usability on narrower displays. It also prevents editor-only waveform loading from stopping the stem mixer audio channel.

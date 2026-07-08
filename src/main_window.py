@@ -46,6 +46,7 @@ from .components.circular_progress import CircularProgress, TinySpinner
 from .components.hero_header import HeroHeader
 from .components.track_editor import TrackEditor
 from .components.icon_button import IconButton
+from .components.responsive_scroll_frame import ResponsiveScrollableFrame
 from .components.stem_separator_panel import StemSeparatorPanel
 from .components.welcome_dialog import WelcomeDialog
 from .app_logger import get_log_file, log_to_file, log_exception
@@ -78,8 +79,8 @@ class DownloaderApp(ctk.CTk):
             pass
 
         self.title(f"{APP_NAME} - {APP_TAGLINE} v{APP_VERSION}")
-        self.geometry("1040x940")
-        self.minsize(960, 800)
+        self.geometry("1180x900")
+        self.minsize(920, 720)
         self.resizable(True, True)
         self.configure(fg_color=COLORS["bg"])
         self._window_icon_photo = None
@@ -317,19 +318,20 @@ class DownloaderApp(ctk.CTk):
             pady=(0, 12)
         )
 
-        self.main_frame = ctk.CTkScrollableFrame(
+        self.main_scroll = ResponsiveScrollableFrame(
             self,
-            width=980,
-            height=760,
+            min_content_width=1180,
+            min_content_height=720,
             fg_color="transparent"
         )
-        self.main_frame.pack(
+        self.main_scroll.pack(
             side="top",
             fill="both",
             expand=True,
             padx=18,
             pady=(18, 8)
         )
+        self.main_frame = self.main_scroll.content
 
         self.hero = HeroHeader(self.main_frame)
         self.hero.pack(fill="x", padx=8, pady=(0, 12))

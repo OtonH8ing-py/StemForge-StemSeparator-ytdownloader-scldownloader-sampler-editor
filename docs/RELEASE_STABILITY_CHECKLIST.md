@@ -1,6 +1,6 @@
 # StemForge Release Stability Checklist
 
-Version: `1.2.1`
+Version: `1.2.2`
 
 Use this checklist before publishing a public build.
 

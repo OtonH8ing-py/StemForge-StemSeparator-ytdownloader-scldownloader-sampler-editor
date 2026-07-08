@@ -1,5 +1,5 @@
-﻿#define MyAppName "StemForge"
-#define MyAppVersion "1.2.1"
+#define MyAppName "StemForge"
+#define MyAppVersion "1.2.2"
 #define MyAppPublisher "OtonH8ing-py"
 #define MyAppExeName "StemForge.exe"
 

@@ -238,10 +238,6 @@ class EditorAudioFocus:
             pygame.mixer.Channel(EDITOR_CHANNEL_ID).stop()
         except Exception:
             pass
-        try:
-            pygame.mixer.stop()
-        except Exception:
-            pass
 
         if release_focus:
             self.has_focus = False

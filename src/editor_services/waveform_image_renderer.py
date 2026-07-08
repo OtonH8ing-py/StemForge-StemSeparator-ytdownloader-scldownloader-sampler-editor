@@ -72,7 +72,7 @@ def render_colored_waveform_image(
 
     # Tiles grandes durante zoom/follow penalizan mucho si se renderizan a 2x.
     # A partir de este ancho priorizamos fluidez frente a antialias extra.
-    scale = 2 if width <= 1800 else 1
+    scale = 2 if width <= 900 else 1
     render_w = width * scale
     render_h = height * scale
     image = Image.new("RGBA", (render_w, render_h), (0, 0, 0, 0))

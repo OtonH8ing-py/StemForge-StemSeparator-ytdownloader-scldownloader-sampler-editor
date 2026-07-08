@@ -1,11 +1,11 @@
-﻿import os
+import os
 import sys
 from pathlib import Path
 
 APP_NAME = "StemForge"
 APP_SHORT_NAME = "StemForge"
 APP_TAGLINE = "Sampler - Downloader - Stem & Audio Editor"
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.2.2"
 APP_AUTHOR = "OtonH8ing-py"
 APP_COPYRIGHT = "Copyright 2026 OtonH8ing-py. MIT License."
 APP_CONTACT = "adrianoton99@outlook.es"

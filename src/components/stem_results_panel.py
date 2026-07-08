@@ -44,6 +44,7 @@ from ..editor_services.colored_waveform_service import (
 from ..editor_services.waveform_image_renderer import WAVEFORM_RENDER_VERSION, render_colored_waveform_image
 
 WAVEFORM_WORKER_SEMAPHORE = threading.Semaphore(1)
+WAVEFORM_PHOTO_APPLY_SEMAPHORE = threading.Semaphore(1)
 
 
 @dataclass(slots=True)
@@ -87,6 +88,7 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         self._last_draw_size: tuple[int, int] | None = None
         self._waveform_image_cache_key = None
         self._waveform_image_ref = None
+        self._waveform_render_pending_key = None
         self.bind("<Configure>", lambda _event: self.draw_static(force=True))
 
     def set_peaks(self, peaks: list[float] | None):
@@ -97,6 +99,7 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         self.colored_peaks = colored_peaks or []
         self._waveform_image_cache_key = None
         self._waveform_image_ref = None
+        self._waveform_render_pending_key = None
         self.draw_static(force=True)
 
     def _stem_palette(self):
@@ -192,8 +195,7 @@ class StemWaveformCanvas(ctk.CTkCanvas):
         bars = max(90, min(330, int(width / 4.6)))
         gap = width / bars
 
-        if self.colored_peaks:
-            self.draw_colored_bitmap(width=width, height=height)
+        if self.colored_peaks and self.draw_colored_bitmap(width=width, height=height):
             self.draw_playhead()
             return
 
@@ -263,21 +265,73 @@ class StemWaveformCanvas(ctk.CTkCanvas):
             round(self.view_duration, 3),
             palette,
         )
-        if key != self._waveform_image_cache_key:
-            image = render_colored_waveform_image(
-                self.colored_peaks,
-                width=width,
-                height=height,
-                duration=self.duration,
-                view_start=self.view_start,
-                view_duration=self.view_duration,
-                selected=True,
-                palette=palette,
-            )
-            self._waveform_image_ref = ImageTk.PhotoImage(image)
-            self._waveform_image_cache_key = key
+        if key != self._waveform_image_cache_key or self._waveform_image_ref is None:
+            self._schedule_colored_bitmap_render(width=width, height=height, key=key, palette=palette)
+            return False
         self.create_image(0, 0, image=self._waveform_image_ref, anchor="nw", tags=("waveform",))
         self._update_inactive_overlay()
+        return True
+
+    def _schedule_colored_bitmap_render(self, *, width: int, height: int, key: tuple, palette: tuple[str, str, str, str]):
+        if self._waveform_render_pending_key == key:
+            return
+        self._waveform_render_pending_key = key
+        values = list(self.colored_peaks)
+        duration = self.duration
+        view_start = self.view_start
+        view_duration = self.view_duration
+        threading.Thread(
+            target=self._render_colored_bitmap_worker,
+            args=(values, width, height, duration, view_start, view_duration, palette, key),
+            daemon=True,
+        ).start()
+
+    def _render_colored_bitmap_worker(
+        self,
+        values: list[dict],
+        width: int,
+        height: int,
+        duration: float,
+        view_start: float,
+        view_duration: float,
+        palette: tuple[str, str, str, str],
+        key: tuple,
+    ):
+        try:
+            with WAVEFORM_WORKER_SEMAPHORE:
+                image = render_colored_waveform_image(
+                    values,
+                    width=width,
+                    height=height,
+                    duration=duration,
+                    view_start=view_start,
+                    view_duration=view_duration,
+                    selected=True,
+                    palette=palette,
+                )
+            self.after(0, lambda img=image, k=key: self._apply_rendered_colored_bitmap(img, k))
+        except Exception as exc:
+            log_to_file(f"[STEMS] colored bitmap render failed: {exc}")
+
+    def _apply_rendered_colored_bitmap(self, image, key: tuple):
+        if self._waveform_render_pending_key != key:
+            return
+        if not WAVEFORM_PHOTO_APPLY_SEMAPHORE.acquire(blocking=False):
+            try:
+                self.after(120, lambda img=image, k=key: self._apply_rendered_colored_bitmap(img, k))
+            except Exception:
+                pass
+            return
+        try:
+            self._waveform_image_ref = ImageTk.PhotoImage(image)
+            self._waveform_image_cache_key = key
+            self._waveform_render_pending_key = None
+            self.draw_static(force=True)
+        finally:
+            try:
+                self.after(80, WAVEFORM_PHOTO_APPLY_SEMAPHORE.release)
+            except Exception:
+                WAVEFORM_PHOTO_APPLY_SEMAPHORE.release()
 
     def _update_inactive_overlay(self):
         width = max(10, self.winfo_width())
@@ -565,8 +619,8 @@ class StemTrackRow(ctk.CTkFrame):
             peaks=[],
         )
         self.waveform.pack(side="left", fill="x", expand=True)
-        self._start_plain_waveform_worker()
-        self._start_colored_waveform_worker()
+        self.after(120, self._start_plain_waveform_worker)
+        self.after(420, self._start_colored_waveform_worker)
         self._refresh_buttons()
 
     def _start_plain_waveform_worker(self):
@@ -850,7 +904,7 @@ class StemStreamMixer:
     - Soporta play, pause/stop y seek.
     """
 
-    CHUNK_MS = 80
+    CHUNK_MS = 160
     CHANNEL_ID = 7
     OUTPUT_LATENCY_SECONDS = 0.10
 
@@ -873,6 +927,9 @@ class StemStreamMixer:
         self.finished = False
         self._last_error_logged = False
         self._sound_refs: list[pygame.mixer.Sound] = []
+        self._lock = threading.RLock()
+        self._feeder_stop = threading.Event()
+        self._feeder_thread: threading.Thread | None = None
 
     def configure(self, stem_paths: dict[str, str | None]):
         self.stop()
@@ -1025,25 +1082,26 @@ class StemStreamMixer:
         self.play_wall_time = None
         self.finished = False
         self.playing = True
-        self._open_waves_at(self.position)
-
-        first = self._build_chunk(state_provider)
-        if not first:
-            self.playing = False
-            return False
-
         try:
-            self._sound_refs = []
-            self.channel.play(first)
-            self.play_wall_time = time.perf_counter()
-            self._keep_sound_ref(first)
+            with self._lock:
+                self._open_waves_at(self.position)
+                first = self._build_chunk(state_provider)
+                if not first:
+                    self.playing = False
+                    return False
 
-            next_chunk = self._build_chunk(state_provider)
-            if next_chunk:
-                self.channel.queue(next_chunk)
-                self._keep_sound_ref(next_chunk)
+                self._sound_refs = []
+                self.channel.play(first)
+                self.play_wall_time = time.perf_counter()
+                self._keep_sound_ref(first)
+
+                next_chunk = self._build_chunk(state_provider)
+                if next_chunk:
+                    self.channel.queue(next_chunk)
+                    self._keep_sound_ref(next_chunk)
 
             self._log(f"[STEMS_AUDIO] play position={self.position:.2f}s")
+            self._start_feeder(state_provider)
             return True
         except Exception as exc:
             self._log(f"[STEMS_AUDIO] Error reproduciendo stems: {exc}")
@@ -1055,36 +1113,39 @@ class StemStreamMixer:
             self.position = max(0.0, float(seconds or 0.0))
             return
         try:
-            if self.channel:
-                self.channel.stop()
+            with self._lock:
+                if self.channel:
+                    self.channel.stop()
+                self.position = max(0.0, float(seconds or 0.0))
+                self.play_start_position = self.position
+                self.play_wall_time = None
+                self._open_waves_at(self.position)
+                first = self._build_chunk(state_provider)
+                if first and self.channel:
+                    self._sound_refs = []
+                    self.channel.play(first)
+                    self.play_wall_time = time.perf_counter()
+                    self._keep_sound_ref(first)
+
+                    next_chunk = self._build_chunk(state_provider)
+                    if next_chunk:
+                        self.channel.queue(next_chunk)
+                        self._keep_sound_ref(next_chunk)
         except Exception:
             pass
-        self.position = max(0.0, float(seconds or 0.0))
-        self.play_start_position = self.position
-        self.play_wall_time = None
-        self._open_waves_at(self.position)
-        first = self._build_chunk(state_provider)
-        if first and self.channel:
-            self._sound_refs = []
-            self.channel.play(first)
-            self.play_wall_time = time.perf_counter()
-            self._keep_sound_ref(first)
-
-            next_chunk = self._build_chunk(state_provider)
-            if next_chunk:
-                self.channel.queue(next_chunk)
-                self._keep_sound_ref(next_chunk)
 
     def pause(self):
         self.stop(keep_config=True)
 
     def stop(self, keep_config: bool = False):
+        self._stop_feeder()
         self.playing = False
         self.finished = False
         self.play_wall_time = None
         try:
-            if self.channel:
-                self.channel.stop()
+            with self._lock:
+                if self.channel:
+                    self.channel.stop()
         except Exception:
             pass
         self._sound_refs = []
@@ -1092,6 +1153,67 @@ class StemStreamMixer:
         if not keep_config:
             self.stem_paths = {}
             self.normalized_paths = {}
+
+    def _start_feeder(self, state_provider):
+        self._stop_feeder()
+        self._feeder_stop = threading.Event()
+        stop_event = self._feeder_stop
+        self._feeder_thread = threading.Thread(
+            target=self._feeder_loop,
+            args=(state_provider, stop_event),
+            name="StemMixerAudioFeeder",
+            daemon=True,
+        )
+        self._feeder_thread.start()
+
+    def _stop_feeder(self):
+        self._feeder_stop.set()
+        thread = self._feeder_thread
+        self._feeder_thread = None
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            try:
+                thread.join(timeout=0.6)
+            except Exception:
+                pass
+
+    def _feeder_loop(self, state_provider, stop_event: threading.Event):
+        """
+        Mantiene la cola de pygame llena desde un hilo.
+
+        El playhead visual sigue dependiendo de Tk, pero el audio no. Si Tk se
+        queda ocupado dibujando la waveform del editor, este feeder puede seguir
+        mezclando y encolando chunks para que el mixer no haga dropout.
+        """
+        while not stop_event.is_set():
+            if not self.playing or self.finished or not self.channel:
+                break
+
+            try:
+                queued = self.channel.get_queue()
+            except Exception:
+                queued = None
+
+            if queued is None:
+                try:
+                    with self._lock:
+                        if not self.playing or self.finished or not self.channel:
+                            break
+                        chunk = self._build_chunk(state_provider)
+                        if chunk:
+                            self.channel.queue(chunk)
+                            self._keep_sound_ref(chunk)
+                        else:
+                            self.finished = True
+                            self.playing = False
+                            break
+                except Exception as exc:
+                    if not self._last_error_logged:
+                        self._log(f"[STEMS_AUDIO] Error en feeder: {exc}")
+                        self._last_error_logged = True
+                    self.playing = False
+                    break
+
+            stop_event.wait(0.012)
 
     def _read_stem_samples(self, wf: wave.Wave_read) -> array:
         raw = wf.readframes(self.chunk_frames)
@@ -1241,23 +1363,6 @@ class StemStreamMixer:
         if self.play_wall_time is not None:
             elapsed = max(0.0, time.perf_counter() - self.play_wall_time - self.output_latency_seconds)
             self.position = self.play_start_position + elapsed
-
-        try:
-            if self.channel.get_queue() is None:
-                chunk = self._build_chunk(state_provider)
-                if chunk:
-                    self.channel.queue(chunk)
-                    self._keep_sound_ref(chunk)
-                else:
-                    self.finished = True
-                    self.playing = False
-                    return False
-        except Exception as exc:
-            if not self._last_error_logged:
-                self._log(f"[STEMS_AUDIO] Error en tick: {exc}")
-                self._last_error_logged = True
-            self.playing = False
-            return False
 
         return True
 
@@ -1666,7 +1771,7 @@ class StemResultsPanel(ctk.CTkFrame):
             self.play()
 
     def _stem_audio_state(self) -> dict[str, dict]:
-        return self._mix_state_snapshot
+        return {stem: values.copy() for stem, values in self._mix_state_snapshot.items()}
 
     def _update_mix_state_snapshot(self):
         any_solo = any(r.state.solo for r in self.rows)

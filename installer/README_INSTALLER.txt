@@ -1,7 +1,7 @@
 StemForge Windows Installer
 ===========================
 
-Version: 1.2.1
+Version: 1.2.2
 
 Goal
 ----
@@ -77,7 +77,7 @@ Press Compile.
 
 Output:
 
-  installer_output\StemForge_Setup_v1.2.1.exe
+  installer_output\StemForge_Setup_v1.2.2.exe
 
 Installation path
 -----------------
@@ -98,7 +98,7 @@ so they point to the installed portable Python 3.11 runtime.
 Required pre-release test
 -------------------------
 
-Install StemForge_Setup_v1.2.1.exe on a clean Windows machine and verify:
+Install StemForge_Setup_v1.2.2.exe on a clean Windows machine and verify:
 
 1. open the app;
 2. download a song;

@@ -1,6 +1,6 @@
 # Pre-commit Checklist: Stems
 
-Target version: `1.2.1`
+Target version: `1.2.2`
 
 ## Git
 
