@@ -46,7 +46,8 @@ Version: `1.2.1`
 | --- | --- |
 | ![StemForge stem mixer](assets/screenshots/stem-mixer.png) | ![StemForge about and branding](assets/screenshots/about-branding.png) |
 
-<img width="1446" height="411" alt="image" src="https://github.com/user-attachments/assets/ab718a12-3b1e-4635-acee-2fb790a9e36c" />
+<img width="1802" height="340" alt="image" src="https://github.com/user-attachments/assets/1225cec4-18c1-477d-96a1-dc5e2c715dfd" />
+
 
 
 ## Keyboard shortcuts
